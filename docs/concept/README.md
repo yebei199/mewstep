@@ -1,6 +1,18 @@
 # From silhouette to cursor
 
-The first sketch put the kitten beside a dot so the click target would
+## Early Unicat studies
+
+![Unicat character sheet with coat swatches and a portrait](unicat-sheet.webp)
+
+![Standing and seated studies from several angles](unicat-gallery.jpg)
+
+These AI-assisted studies predate the cursor. The sheet preserves the
+original 1672 × 941 canvas in WebP. The gallery collects alternate views
+of the coat, paws and tail. The Blender build uses neither image as a texture.
+
+## First cursor sketch
+
+The first cursor sketch put the kitten beside a dot so the click target would
 stay easy to find. The white chest and socks helped separate the paws
 from the body as the kitten moved.
 
@@ -24,7 +36,7 @@ that looked like a frown at small sizes.
 
 ![Native frames showing the kitten waking, turning, batting and settling down](../preview.gif)
 
-These two AI-assisted concept studies document the design process.
+The two AI-assisted cursor sketches document the design process.
 The [artwork pipeline](../../art/README.md) generates the shipped frames
 from the Blender rig and drawn portrait. It does not read these images.
 
