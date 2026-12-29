@@ -6,8 +6,7 @@ field. The CLI can already be newer than the process displaying your desktop.
 | Running build | Artwork | How to change it |
 | --- | --- | --- |
 | Stock niri | XCursor or client surface | Use niri's normal cursor settings |
-| Embedded build, `-mewstep-` | Atlas compiled into the 26.04 package | Toggle or resize live. New artwork needs a new binary. |
-| [Experimental fork](https://github.com/yebei199/niri/tree/mewstep), `-animated-cursor-v1` | External JSON and PNG | Change either file or select another manifest live |
+| [niri fork](https://github.com/yebei199/niri/tree/mewstep), `-animated-cursor-v1` | External JSON and PNG | Change either file or select another manifest live |
 
 ## Configuration ownership
 
@@ -23,13 +22,13 @@ configuration directory and renames it into place after syncing it.
 Each selection replaces the complete override. With a custom configuration
 directory, manage the cursor block there directly.
 
-| Command | Embedded | Experimental |
-| --- | --- | --- |
-| `mewstep cat` | Built-in kitten | Packaged kitten manifest |
-| `mewstep 96` | 96 px kitten | 96 px kitten |
-| `mewstep system` | Set size to zero | Clear the animation path |
-| `mewstep theme NAME` | Native shapes with the selected XCursor theme | Same |
-| `mewstep animation /path/to/blink.json` | Unsupported | Select an external theme |
+| Command | Written override |
+| --- | --- |
+| `mewstep cat` | Kitten manifest at its own 72 px tile size |
+| `mewstep 96` | Kitten manifest at 96 px |
+| `mewstep system` | Empty animation path |
+| `mewstep theme NAME` | Empty animation path and the selected XCursor theme |
+| `mewstep animation /path/to/blink.json` | Another manifest |
 
 ## External files and recovery
 

@@ -99,7 +99,7 @@ try {
     },
     { clips, spec },
   );
-  const dest = resolve(import.meta.dirname, '../src/cat/kitten.png');
+  const dest = resolve(import.meta.dirname, '../theme/kitten.png');
   execFileSync(
     'magick',
     [

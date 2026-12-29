@@ -1,7 +1,7 @@
 # Playback
 
 The [theme manifest](../../../theme/kitten.json) describes the same tiles
-that the [embedded player](../../../src/cat/art.rs) indexes in Rust.
+that the [player in the fork](https://github.com/yebei199/niri/blob/mewstep/src/animated_cursor/playback.rs) indexes.
 Each tile is 72 × 72 pixels. Four tiles per row and 211 rows give a
 288 × 15192 pixel atlas. Frame numbers below start at zero.
 
@@ -18,7 +18,7 @@ Each tile is 72 × 72 pixels. Four tiles per row and 211 rows give a
 
 ## Timing and input
 
-The [controller](../../../src/cat.rs) uses 120 ticks per second. Idle
+The theme runs at 120 ticks per second. Idle
 holds a pose for two ticks and sleep holds it for four. The other clips
 normally advance every tick. At 100 Hz a stride takes about 40 screen
 refreshes. At 120 Hz it takes 48. Both cover 400 ms.
@@ -36,5 +36,6 @@ A live tile uses 20,736 bytes and the dot uses 400 bytes. These figures
 exclude PNG decoding scratch space, renderer textures and the previous
 theme during a reload. A size override scales the tile at draw time.
 
-[Timing and interaction tests](../../../tests/cat.rs) ·
+[Timing and interaction tests](https://github.com/yebei199/niri/blob/mewstep/src/animated_cursor/tests.rs) ·
+[Atlas test](../../../tests/theme.rs) ·
 [Clock decision](../../adr/playback/clock.md)

@@ -7,64 +7,49 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Backend {
-    Embedded,
-    External,
+/// Baked in by the package. A checkout build uses its own copy.
+const MANIFEST: &str = match option_env!("MEWSTEP_MANIFEST") {
+    Some(path) => path,
+    None => concat!(env!("CARGO_MANIFEST_DIR"), "/theme/kitten.json"),
+};
+
+/// The compositor field matters. The CLI can be newer than the running session.
+fn supports_themes(version: &str) -> bool {
+    version
+        .lines()
+        .find_map(|s| s.strip_prefix("Compositor version: "))
+        .is_some_and(|running| running.contains("-animated-cursor-v1"))
 }
 
-impl Backend {
-    fn detect(version: &str) -> Option<Self> {
-        let running = version
-            .lines()
-            .find_map(|s| s.strip_prefix("Compositor version: "))?;
-        if running.contains("-animated-cursor-v1") {
-            Some(Self::External)
-        } else if running.contains("-mewstep-") {
-            Some(Self::Embedded)
-        } else {
-            None
-        }
-    }
+/// Size zero draws the theme at its own tile size.
+fn animation(path: &str, size: u8) -> String {
+    format!("animation-theme {path:?}\n    animation-size {size}")
+}
 
-    fn kitten(self, size: u8) -> String {
-        match self {
-            Self::Embedded => format!("mewstep-size {size}"),
-            Self::External if size == 0 => "animation-theme \"\"".into(),
-            Self::External => {
-                let path = option_env!("MEWSTEP_MANIFEST").unwrap_or(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/theme/kitten.json"
-                ));
-                format!("animation-theme {path:?}\n    animation-size {size}")
-            }
+fn preference(args: &[String]) -> Option<String> {
+    let native = "animation-theme \"\"";
+    let body = match args {
+        [mode] if mode == "system" => native.into(),
+        [mode] if mode == "cat" => animation(MANIFEST, 0),
+        [size] => match size.parse().ok()? {
+            0 => native.into(),
+            size => animation(MANIFEST, size),
+        },
+        [mode, name] if mode == "theme" && valid_name(name) => {
+            format!("{native}\n    xcursor-theme \"{name}\"")
         }
-    }
-
-    fn preference(self, args: &[String]) -> Option<String> {
-        let body = match args {
-            [mode] if mode == "system" => self.kitten(0),
-            [mode] if mode == "cat" => self.kitten(mewstep::SIZE as u8),
-            [size] => self.kitten(size.parse().ok()?),
-            [mode, name] if mode == "theme" && valid_name(name) => {
-                format!("{}\n    xcursor-theme \"{name}\"", self.kitten(0))
+        [mode, path] if mode == "animation" => {
+            let file = fs::canonicalize(path).ok()?;
+            if file.extension()? != "json"
+                || !file.with_extension("png").is_file()
+            {
+                return None;
             }
-            [mode, path] if mode == "animation" && self == Self::External => {
-                let file = fs::canonicalize(path).ok()?;
-                if file.extension()? != "json"
-                    || !file.with_extension("png").is_file()
-                {
-                    return None;
-                }
-                format!(
-                    "animation-theme {:?}\n    animation-size 0",
-                    file.to_str()?
-                )
-            }
-            _ => return None,
-        };
-        Some(format!("cursor {{\n    {body}\n}}\n"))
-    }
+            animation(file.to_str()?, 0)
+        }
+        _ => return None,
+    };
+    Some(format!("cursor {{\n    {body}\n}}\n"))
 }
 
 fn valid_name(name: &str) -> bool {
@@ -75,19 +60,21 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let content = session()?.preference(&env::args().skip(1).collect::<Vec<_>>())
-        .ok_or("Usage: mewstep cat | system | theme NAME | SIZE (0-255) | animation PATH.json (external themes only)")?;
+    check_session()?;
+    let content = preference(&env::args().skip(1).collect::<Vec<_>>())
+        .ok_or("Usage: mewstep cat | system | theme NAME | SIZE (0-255) | animation PATH.json")?;
     save(&config_dir()?, &content)
 }
 
-fn session() -> Result<Backend, Box<dyn Error>> {
+fn check_session() -> Result<(), Box<dyn Error>> {
     let version = Command::new("niri").args(["msg", "version"]).output()?;
     if !version.status.success() {
         return Err("Cannot contact niri.".into());
     }
-    Backend::detect(&String::from_utf8_lossy(&version.stdout)).ok_or_else(
-        || "The running compositor needs cursor animation support.".into(),
-    )
+    if !supports_themes(&String::from_utf8_lossy(&version.stdout)) {
+        return Err("The running compositor cannot load cursor themes. Log in again if you just upgraded.".into());
+    }
+    Ok(())
 }
 
 fn config_dir() -> Result<PathBuf, Box<dyn Error>> {
@@ -117,40 +104,20 @@ fn save(dir: &std::path::Path, content: &str) -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Backend, save};
-    fn preference(args: &[String]) -> Option<String> {
-        Backend::Embedded.preference(args)
-    }
-    fn supported(version: &str) -> bool {
-        Backend::detect(version) == Some(Backend::Embedded)
-    }
-
-    #[test]
-    fn external_theme_can_be_disabled_without_legacy_keys() {
-        let backend = Backend::detect(
-            "Compositor version: 26.12 (abc-animated-cursor-v1)",
-        );
-        assert_eq!(backend, Some(Backend::External));
-        assert_eq!(
-            Backend::External.preference(&["system".into()]).as_deref(),
-            Some("cursor {\n    animation-theme \"\"\n}\n")
-        );
-        assert!(Backend::External.kitten(96).contains("animation-size 96"));
-        assert!(
-            Backend::External
-                .preference(&["animation".into(), "/missing".into()])
-                .is_none()
-        );
-    }
+    use super::{MANIFEST, preference, save, supports_themes};
     use std::{env, fs};
+
+    fn choose(args: &[&str]) -> Option<String> {
+        preference(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
 
     #[test]
     fn checks_the_running_session_even_when_the_cli_is_newer() {
-        assert!(!supported(
-            "Compositor version: stock\nCLI version: 26.04 (rev-mewstep-x)"
+        assert!(!supports_themes(
+            "Compositor version: stock\nCLI version: 26.12 (abc-animated-cursor-v1)"
         ));
-        assert!(supported(
-            "Compositor version: 26.04 (rev-mewstep-x)\nCLI version: stock"
+        assert!(supports_themes(
+            "Compositor version: 26.12 (abc-animated-cursor-v1)\nCLI version: stock"
         ));
     }
 
@@ -172,22 +139,25 @@ mod tests {
 
     #[test]
     fn modes_replace_the_whole_override() {
+        let native = "cursor {\n    animation-theme \"\"\n}\n";
+        assert_eq!(choose(&["system"]).as_deref(), Some(native));
+        assert_eq!(choose(&["0"]).as_deref(), Some(native));
         assert_eq!(
-            preference(&["system".into()]).as_deref(),
-            Some("cursor {\n    mewstep-size 0\n}\n")
-        );
-        assert_eq!(
-            preference(&["cat".into()]).as_deref(),
-            Some("cursor {\n    mewstep-size 72\n}\n")
-        );
-        assert_eq!(
-            preference(&["theme".into(), "Bibata-Modern-Ice".into()])
-                .as_deref(),
+            choose(&["theme", "Bibata-Modern-Ice"]).as_deref(),
             Some(
-                "cursor {\n    mewstep-size 0\n    xcursor-theme \"Bibata-Modern-Ice\"\n}\n"
+                "cursor {\n    animation-theme \"\"\n    xcursor-theme \"Bibata-Modern-Ice\"\n}\n"
             )
         );
-        assert!(preference(&["theme".into(), "a\"\n}".into()]).is_none());
-        assert!(preference(&["256".into()]).is_none());
+        for (arg, size) in [("cat", 0), ("96", 96)] {
+            assert_eq!(
+                choose(&[arg]).unwrap(),
+                format!(
+                    "cursor {{\n    animation-theme \"{MANIFEST}\"\n    animation-size {size}\n}}\n"
+                )
+            );
+        }
+        assert!(choose(&["theme", "a\"\n}"]).is_none());
+        assert!(choose(&["256"]).is_none());
+        assert!(choose(&["animation", "/missing"]).is_none());
     }
 }

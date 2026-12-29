@@ -1,10 +1,10 @@
 # Load replaceable themes from data files
 
-**Accepted · 2026-12-29. Implemented on the experimental niri branch.**
+**Accepted and implemented · 2026-12-29. Only implementation since 0.2.0.**
 
-The original integration embeds the kitten in the compositor. It can
+Version 0.1.0 embedded the kitten in the compositor. It could
 switch to ordinary pointers and change size while running, but replacing
-its artwork requires another compositor binary. A theme author should
+its artwork required another compositor binary. A theme author should
 be able to publish new artwork without maintaining a compositor fork.
 
 ## Choice
@@ -18,9 +18,12 @@ validates the replacement and keeps the active configuration on error.
 ## Alternatives and costs
 
 Embedding the PNG makes one build self-contained and gives a predictable
-fallback. That integration remains the default package for niri 26.04.
-The external loader on the 26.12 fork replaces the embedded artwork
-path only for users who select that build.
+fallback. Keeping it beside the loader meant two copies of the player and
+two definitions of the frame layout, with nothing to catch a fix applied to
+one of them. The embedded copy was removed after both players returned the
+same frame, direction, position and deadline for 4.5 million random samples.
+What remains is one commit series on a niri fork, which has to be rebased
+and tested for every niri upgrade.
 
 Executing arbitrary theme scripts would offer more freedom but would
 also run third-party logic inside the compositor. The data format limits

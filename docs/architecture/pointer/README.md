@@ -28,5 +28,5 @@ A screen capture that includes the cursor can show the kitten. Selecting
 an XCursor theme affects named shapes. Applications that draw a custom
 surface still choose its appearance when normal cursors are active.
 
-[Embedded adapter](../../../niri.patch) · [Placement tests](../../../tests/cat.rs) ·
+[Renderer](https://github.com/yebei199/niri/blob/mewstep/src/animated_cursor.rs) · [Visibility tests](https://github.com/yebei199/niri/blob/mewstep/src/tests/animated_cursor.rs) ·
 [Integration decision](../../adr/pointer/compositor.md)

@@ -7,17 +7,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797796716,
-        "narHash": "sha256-YZS+loSkDxIIpakz7dkweKh+O5WvockjySBqZc+uWyk=",
-        "owner": "niri-wm",
+        "lastModified": 1798538760,
+        "narHash": "sha256-uk3b8GOb7nQwVZdrC4UKIGwEq9ETLF+xFBKo+7IgAB0=",
+        "owner": "yebei199",
         "repo": "niri",
-        "rev": "a5920c9c3db8720074955276b87df7b1958ef9e2",
+        "rev": "fc0ca5308feb4617179a2d7fb9ae07593d0c9324",
         "type": "github"
       },
       "original": {
-        "owner": "niri-wm",
+        "owner": "yebei199",
+        "ref": "mewstep",
         "repo": "niri",
-        "rev": "a5920c9c3db8720074955276b87df7b1958ef9e2",
         "type": "github"
       }
     },

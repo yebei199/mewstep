@@ -14,27 +14,35 @@ on the desktop.
 See [the early long-haired Unicat design](docs/README.md) and
 [the first cursor sketch and eight pose studies](docs/concept/README.md).
 
-## Try v0.1.0 in a window
+## Requirements
 
-This is a source patch for **niri 26.04 at
-[`a5920c9`](https://github.com/niri-wm/niri/tree/a5920c9c3db8720074955276b87df7b1958ef9e2)**.
-It replaces ordinary system and application cursor shapes, including
+Mewstep is a cursor theme, a JSON manifest and one PNG. Stock niri has no
+interface for animated themes, so it needs the
+[`mewstep` branch of our niri fork](https://github.com/yebei199/niri/tree/mewstep),
+which adds that loader on top of upstream niri 26.12.
+
+The theme replaces ordinary system and application cursor shapes, including
 text and resize cursors. It leaves hidden pointers, tablet cursors, the
 lock screen and the screenshot UI alone. The kitten can appear in captures
 that include the cursor.
 
-## Nix and live switching
+## Install and switch live
 
-Run `nix build .#niri` for the patched compositor. The default size is 72
-logical pixels. In the niri config, add this line outside the cursor block
-to keep the local preference separate from managed settings.
+Run `nix build .#niri` for the compositor and `nix build .#theme` for the
+theme. Without Nix, follow [niri's build instructions](https://github.com/niri-wm/niri/wiki/Building)
+in a checkout of the fork and use [the manifest here](theme/kitten.json).
+Name the theme in the niri config, using a path that survives upgrades,
+and include the helper's file after it.
 
 ```kdl
+cursor {
+    animation-theme "/path/to/kitten.json"
+}
 include "./mewstep.kdl" optional=true
 ```
 
-After starting a session with this build, use `nix run .#mewstep -- system`
-or install `packages.<system>.mewstep` for the short commands below.
+In a session running that build, use `nix run .#mewstep -- system` or
+install `packages.<system>.mewstep` for the short commands below.
 
 | Command | Result |
 | --- | --- |
@@ -42,60 +50,21 @@ or install `packages.<system>.mewstep` for the short commands below.
 | `mewstep cat` | Use the kitten and dot at the default 72 px. |
 | `mewstep 96` | Use a larger kitten. |
 | `mewstep theme Bibata-Modern-Ice` | Use an installed XCursor theme for compositor-drawn cursors. |
+| `mewstep animation /path/to/blink.json` | Use another animated theme. |
 
 Applications that draw their own cursors control those shapes in system
 and theme modes. Selecting an unavailable theme can trigger niri's fallback
 cursor. The helper owns `$XDG_CONFIG_HOME/niri/mewstep.kdl` (default
-`~/.config/niri/mewstep.kdl`). For a custom config location, set
-`mewstep-size 0` or a size from 1 to 255 directly inside `cursor { ... }`.
-niri reloads the file in the running session. A new compositor binary
-takes effect at the next login.
+`~/.config/niri/mewstep.kdl`). niri reloads the file in the running
+session. A new compositor binary takes effect at the next login.
 
-## External themes on the niri fork
+The path behind `mewstep cat` is compiled in. The Nix package points into
+the store, where an old version can be garbage collected. To avoid that,
+install the theme at a fixed path and build the helper with
+`MEWSTEP_MANIFEST` set to it.
 
-The experimental [animated cursor branch](https://github.com/yebei199/niri/tree/mewstep)
-loads themes without embedding artwork in the compositor. The default
-`.#niri` package here still builds the original pinned integration.
-Use the fork's binary for the following steps.
-
-Run `nix build .#theme` and point `animation-theme` in niri's cursor block
-at the absolute path of `result/share/mewstep/kitten.json`. You can also
-use [the checkout's manifest](theme/kitten.json) with its adjacent PNG.
 The [theme format](https://github.com/yebei199/niri/blob/mewstep/ANIMATED-CURSORS.md)
 describes the clips and a minimal two-frame alternative.
-
-With the optional include above and the fork running, `mewstep cat`
-selects the external kitten. Use `mewstep animation /path/to/blink.json`
-for another theme or `mewstep system` to restore native pointers.
-Keep both theme files available while using them.
-
-## Apply the patch manually
-
-Use a Linux graphical session, Git, Bash and the Rust toolchain. Start in
-this repository. Use a separate niri checkout for testing.
-
-```sh
-cargo test --locked
-bash patch.sh > mewstep.patch
-git clone https://github.com/niri-wm/niri.git ../niri
-git -C ../niri switch --detach a5920c9c3db8720074955276b87df7b1958ef9e2
-git -C ../niri apply --check "$PWD/mewstep.patch"
-git -C ../niri apply "$PWD/mewstep.patch"
-```
-
-Follow [niri's build instructions](https://github.com/niri-wm/niri/wiki/Building)
-for the compositor dependencies. In the patched checkout, using its build
-environment, start a nested window with an empty config.
-
-```sh
-cd ../niri
-config=$(mktemp)
-cargo run --locked --bin niri -- -c "$config"
-```
-
-Move the pointer inside the window. Close the window to exit. This leaves
-the installed session unchanged. To reverse the patch, run
-`git apply -R /absolute/path/to/mewstep.patch` in the niri checkout.
 
 ## Build the editable model
 
@@ -123,9 +92,6 @@ eight points in the stride. At rest, the kitten breathes and moves its tail.
 - [Verified changes](docs/changelog/README.md) link the implementations to their checks.
 - [Current work](TODO.md) is empty when no tasks are active.
 
-Run `cargo run --locked --release --example timing` to measure the host
-sampling path. This excludes compositor rendering and physical display refresh.
-
 ## License and credits
 
 Copyright 2026 Mewstep contributors. All original code, artwork and
@@ -133,7 +99,5 @@ animation in this repository are available under the
 [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`), without warranty.
 You can redistribute and modify them under the terms of that license.
 
-The patch includes context from niri, copyright its contributors, under
-[GPL-3.0-or-later](https://github.com/niri-wm/niri/blob/a5920c9c3db8720074955276b87df7b1958ef9e2/LICENSE).
 Dependencies and build tools retain their own licenses. This independent
 project is unaffiliated with Bitan or the commercial Cat Cursor app.

@@ -9,7 +9,7 @@ or original photographs.
 | Rig | [kit.py](../../../art/kit.py) with Blender and Rigify | Editable mesh, bones, constraints, camera and keyframes in `target/kit/kit.blend` |
 | Pose rendering | [sheets.py](../../../art/sheets.py) | Body views, depth ordering and projected head motion |
 | Face | [portrait.js](../../../art/portrait.js) and [expression.js](../../../art/expression.js) | Head, eyes and whiskers aligned to the projected pose |
-| Packaging | [native.mjs](../../../art/native.mjs) | [72 px frame atlas](../../../src/cat/kitten.png) |
+| Packaging | [native.mjs](../../../art/native.mjs) | [72 px frame atlas](../../../theme/kitten.png) |
 
 The web preview can move the eyes continuously. The native image contains
 the expressions baked into its frames. Opening the Blender scene shows
