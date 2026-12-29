@@ -6,6 +6,32 @@ are defined in `kit.py`. It uses Blender's bundled Rigify cat metarig.
 The flat face and whiskers are Canvas paths in `portrait.js`. The preview
 GIF in the project README was rendered from the native Rust sampler.
 
+## What the Blender file contains
+
+The [model build](../README.md#build-the-editable-model) requires only
+Blender with Rigify. It creates the `Tuxedo` mesh, the `Kit` armature,
+the `Focus` target, materials, a blink shape key and a studio camera.
+The file is generated locally and is excluded from Git. Save manual edits
+under another name before running the generator again.
+
+| Frames at 120 fps | Action |
+| --- | --- |
+| 1–48 | Run |
+| 49–112 | Sit down |
+| 113–304 | Look around and blink |
+| 305–368 | Bat a paw |
+| 369–472 | Lie down |
+| 473–568 | Sleep |
+
+The preview uses the sleep frames at a slower pace. Direction changes
+are rendered separately in [sheets.py](sheets.py). The flat rendering
+pass leaves the 3D head out of the body layer and records its pose.
+[expression.js](expression.js) attaches the drawn head from
+[portrait.js](portrait.js) to that pose. Rendering the Blender scene
+alone shows the underlying 3D design.
+
+## Rebuild the full cursor
+
 Use Blender 5.3 with Rigify and a working EEVEE renderer, ImageMagick 7,
 Node.js 24, playwright-core and a local Chromium browser. Run these commands
 from the repository root. Set CHROME to your browser executable first.

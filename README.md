@@ -49,6 +49,20 @@ Move the pointer inside the window. Close the window to exit. This leaves
 the installed session unchanged. To reverse the patch, run
 `git apply -R /absolute/path/to/cat-cursor.patch` in the niri checkout.
 
+## Build the editable model
+
+With Blender 5.3 and its bundled Rigify add-on, run the following from
+the project root.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P art/kit.py
+blender -b --factory-startup --python-exit-code 1 -P art/check-kit.py
+```
+
+Open `target/kit/kit.blend` to edit the mesh, bones and animation.
+[The artwork guide](art/README.md) explains how the final flat face and
+whiskers are drawn onto the poses.
+
 ## How it works
 
 The animation clock samples motion at 120 Hz, sitting at 60 Hz and sleep
