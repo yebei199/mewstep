@@ -117,10 +117,11 @@ The animation clock samples motion at 120 Hz, sitting at 60 Hz and sleep
 at 30 Hz. Actual presentation depends on the output. A turn can begin at
 eight points in the stride. At rest, the kitten breathes and moves its tail.
 
-- [Architecture](docs/architecture/README.md) covers scheduling and memory.
+- [Architecture](docs/architecture/README.md) maps the pointer, artwork, playback and theme files.
 - [Artwork and animation sources](art/README.md) explain how to regenerate the atlas.
-- [Design decisions](docs/adr/README.md) explain the compositor integration.
-- [Changelog](docs/changelog/README.md) lists release changes.
+- [Design decisions](docs/adr/README.md) explain the alternatives, costs and scope of each choice.
+- [Verified changes](docs/changelog/README.md) link the implementations to their checks.
+- [Current work](TODO.md) is empty when no tasks are active.
 
 Run `cargo run --locked --release --example timing` to measure the host
 sampling path. This excludes compositor rendering and physical display refresh.

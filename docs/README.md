@@ -1,5 +1,7 @@
 # Mewstep design archive
 
+[How it works](architecture/README.md) · [Design decisions](adr/README.md) · [Verified changes](changelog/README.md)
+
 ## Unicat, the first character study
 
 [![Long-haired tuxedo cat in four seated views, with a face detail and coat swatches](concept/unicat-sheet.webp)](concept/unicat-sheet.webp)
@@ -17,4 +19,4 @@ the tail beside the click target. [Explore the eight poses and final face](conce
 
 ![The finished kitten in motion](preview.gif)
 
-[Build the Blender model](../art/README.md) · [Animation playback](architecture/README.md) · [Design decisions](adr/README.md) · [Changes](changelog/README.md)
+[Build the Blender model](../art/README.md) · [Explore the atlas](architecture/playback/README.md)

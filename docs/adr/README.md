@@ -1,14 +1,12 @@
-# Design decisions
+# Architecture decisions
 
-## Compositor integration
+Each record describes the problem, the alternatives and the cost of the
+choice. See the [runtime guide](../architecture/README.md) for current
+behavior and the [change log](../changelog/README.md) for verification.
 
-The kitten reacts to pointer input and inactivity. Handling these events
-inside niri avoids an additional input monitor and keeps click coordinates
-unchanged. Each new niri revision requires a compatibility check.
-
-## Offline rendering
-
-Blender evaluates the joints and occlusion. A flat portrait follows the
-projected skull. The desktop uses an indexed sheet of precomputed poses
-to keep the per-frame work small. The browser preview also supports live
-eye tracking. The native player has a fixed set of expressions.
+| Area | Decision | Status |
+| --- | --- | --- |
+| Pointer | [Let niri draw the cursor at the original hotspot](pointer/compositor.md) | Implemented in both backends |
+| Artwork | [Bake a rigged body and draw the face separately](artwork/baked-poses.md) | Implemented |
+| Playback | [Sample motion on an absolute clock](playback/clock.md) | Implemented |
+| Themes | [Load replaceable themes from data files](themes/external.md) | Implemented on the experimental fork. The default package embeds the kitten. |
