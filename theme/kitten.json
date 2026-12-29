@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "tile": 72,
+  "fps": 120,
+  "idle": 192,
+  "anchor": [0.76, 0.8],
+  "dot": true,
+  "motion": {
+    "sleep": 96,
+    "relax": 104,
+    "settle": 64,
+    "press": 64,
+    "stride": 48,
+    "turn": 32,
+    "entries": 8,
+    "angles": 10,
+    "idle_step": 2,
+    "sleep_step": 4,
+    "brake_after": 14,
+    "rest_after": 378,
+    "reach": 0.37
+  }
+}

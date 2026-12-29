@@ -58,6 +58,11 @@
         in
         {
           default = compositor;
+          theme = nixpkgs.legacyPackages.${system}.runCommand "mewstep-theme" { } ''
+            mkdir -p "$out/share/mewstep"
+            cp ${./theme/kitten.json} "$out/share/mewstep/kitten.json"
+            cp ${./src/cat/kitten.png} "$out/share/mewstep/kitten.png"
+          '';
           mewstep = nixpkgs.legacyPackages.${system}.rustPlatform.buildRustPackage {
             pname = "mewstep";
             version = "0.1.0";
@@ -72,6 +77,7 @@
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;
+            env.MEWSTEP_MANIFEST = "${self.packages.${system}.theme}/share/mewstep/kitten.json";
             meta.mainProgram = "mewstep";
           };
           niri = compositor;

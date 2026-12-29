@@ -51,6 +51,24 @@ cursor. The helper owns `$XDG_CONFIG_HOME/niri/mewstep.kdl` (default
 niri reloads the file in the running session. A new compositor binary
 takes effect at the next login.
 
+## External themes on the niri fork
+
+The experimental [animated cursor branch](https://github.com/yebei199/niri/tree/mewstep)
+loads themes without embedding artwork in the compositor. The default
+`.#niri` package here still builds the original pinned integration.
+Use the fork's binary for the following steps.
+
+Run `nix build .#theme` and point `animation-theme` in niri's cursor block
+at the absolute path of `result/share/mewstep/kitten.json`. You can also
+use [the checkout's manifest](theme/kitten.json) with its adjacent PNG.
+The [theme format](https://github.com/yebei199/niri/blob/mewstep/ANIMATED-CURSORS.md)
+describes the clips and a minimal two-frame alternative.
+
+With the optional include above and the fork running, `mewstep cat`
+selects the external kitten. Use `mewstep animation /path/to/blink.json`
+for another theme or `mewstep system` to restore native pointers.
+Keep both theme files available while using them.
+
 ## Apply the patch manually
 
 Use a Linux graphical session, Git, Bash and the Rust toolchain. Start in

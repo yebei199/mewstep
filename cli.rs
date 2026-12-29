@@ -7,48 +7,87 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn preference(args: &[String]) -> Option<String> {
-    let body = match args {
-        [mode] if mode == "system" => "mewstep-size 0".to_owned(),
-        [mode] if mode == "cat" => format!("mewstep-size {}", mewstep::SIZE),
-        [size] => format!("mewstep-size {}", size.parse::<u8>().ok()?),
-        [mode, name]
-            if mode == "theme"
-                && !name.is_empty()
-                && name.chars().all(|c| {
-                    c.is_ascii_alphanumeric() || "-_.".contains(c)
-                })
-                && name != "."
-                && name != ".." =>
-        {
-            format!("mewstep-size 0\n    xcursor-theme \"{name}\"")
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Backend {
+    Embedded,
+    External,
+}
+
+impl Backend {
+    fn detect(version: &str) -> Option<Self> {
+        let running = version
+            .lines()
+            .find_map(|s| s.strip_prefix("Compositor version: "))?;
+        if running.contains("-animated-cursor-v1") {
+            Some(Self::External)
+        } else if running.contains("-mewstep-") {
+            Some(Self::Embedded)
+        } else {
+            None
         }
-        _ => return None,
-    };
-    Some(format!("cursor {{\n    {body}\n}}\n"))
+    }
+
+    fn kitten(self, size: u8) -> String {
+        match self {
+            Self::Embedded => format!("mewstep-size {size}"),
+            Self::External if size == 0 => "animation-theme \"\"".into(),
+            Self::External => {
+                let path = option_env!("MEWSTEP_MANIFEST").unwrap_or(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/theme/kitten.json"
+                ));
+                format!("animation-theme {path:?}\n    animation-size {size}")
+            }
+        }
+    }
+
+    fn preference(self, args: &[String]) -> Option<String> {
+        let body = match args {
+            [mode] if mode == "system" => self.kitten(0),
+            [mode] if mode == "cat" => self.kitten(mewstep::SIZE as u8),
+            [size] => self.kitten(size.parse().ok()?),
+            [mode, name] if mode == "theme" && valid_name(name) => {
+                format!("{}\n    xcursor-theme \"{name}\"", self.kitten(0))
+            }
+            [mode, path] if mode == "animation" && self == Self::External => {
+                let file = fs::canonicalize(path).ok()?;
+                if file.extension()? != "json"
+                    || !file.with_extension("png").is_file()
+                {
+                    return None;
+                }
+                format!(
+                    "animation-theme {:?}\n    animation-size 0",
+                    file.to_str()?
+                )
+            }
+            _ => return None,
+        };
+        Some(format!("cursor {{\n    {body}\n}}\n"))
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let content = preference(&env::args().skip(1).collect::<Vec<_>>())
-        .ok_or("Usage: mewstep cat | system | theme NAME | SIZE (0-255)")?;
-    check_session()?;
+    let content = session()?.preference(&env::args().skip(1).collect::<Vec<_>>())
+        .ok_or("Usage: mewstep cat | system | theme NAME | SIZE (0-255) | animation PATH.json (external themes only)")?;
     save(&config_dir()?, &content)
 }
 
-fn check_session() -> Result<(), Box<dyn Error>> {
+fn session() -> Result<Backend, Box<dyn Error>> {
     let version = Command::new("niri").args(["msg", "version"]).output()?;
-    if !version.status.success()
-        || !supported(&String::from_utf8_lossy(&version.stdout))
-    {
-        return Err("The running compositor needs Mewstep support.".into());
+    if !version.status.success() {
+        return Err("Cannot contact niri.".into());
     }
-    Ok(())
-}
-
-fn supported(version: &str) -> bool {
-    version.lines().any(|line| {
-        line.starts_with("Compositor version: ") && line.contains("-mewstep-")
-    })
+    Backend::detect(&String::from_utf8_lossy(&version.stdout)).ok_or_else(
+        || "The running compositor needs cursor animation support.".into(),
+    )
 }
 
 fn config_dir() -> Result<PathBuf, Box<dyn Error>> {
@@ -78,7 +117,31 @@ fn save(dir: &std::path::Path, content: &str) -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{preference, save, supported};
+    use super::{Backend, save};
+    fn preference(args: &[String]) -> Option<String> {
+        Backend::Embedded.preference(args)
+    }
+    fn supported(version: &str) -> bool {
+        Backend::detect(version) == Some(Backend::Embedded)
+    }
+
+    #[test]
+    fn external_theme_can_be_disabled_without_legacy_keys() {
+        let backend = Backend::detect(
+            "Compositor version: 26.12 (abc-animated-cursor-v1)",
+        );
+        assert_eq!(backend, Some(Backend::External));
+        assert_eq!(
+            Backend::External.preference(&["system".into()]).as_deref(),
+            Some("cursor {\n    animation-theme \"\"\n}\n")
+        );
+        assert!(Backend::External.kitten(96).contains("animation-size 96"));
+        assert!(
+            Backend::External
+                .preference(&["animation".into(), "/missing".into()])
+                .is_none()
+        );
+    }
     use std::{env, fs};
 
     #[test]
