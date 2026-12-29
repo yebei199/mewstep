@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cat Cursor</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f0eb;color:#2b2934;font:14px system-ui,sans-serif;overflow:hidden}
+body.night{background:#42424f;color:#f9f6ee}
+main{position:fixed;inset:0;touch-action:none;user-select:none}
+main.ready{cursor:none}
+canvas,i{pointer-events:none;position:absolute;left:0;top:0;will-change:transform}
+i{width:9px;height:9px;background:#161421;border:1.4px solid white;border-radius:50%}
+header{position:absolute;top:6vh;width:100%;text-align:center;pointer-events:none}
+h1{font-size:18px;font-weight:550;margin:0 0 7px}small{opacity:.65}
+nav{display:flex;align-items:center;position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);max-width:96vw;overflow-x:auto;white-space:nowrap;background:#fffefb;color:#252332;padding:6px;gap:5px;border-radius:30px;box-shadow:0 4px 18px #211d3010}
+button,select{border:0;border-radius:22px;background:transparent;padding:9px 13px;cursor:pointer;color:inherit;font:inherit}
+button:hover,select:hover{background:#efeee8}button[aria-pressed=true]{background:#252332;color:white}
+</style>
+<main><canvas hidden></canvas><i hidden></i></main>
+<header><h1>Cat Cursor</h1><small>Loading the kitten…</small></header>
+<nav><button id="auto" aria-pressed="true">Demo</button><button id="follow" aria-pressed="false">Follow</button>
+<select aria-label="Sprite size"><option value="36">36 px</option><option value="72">72 px</option><option value="112">112 px</option><option value="224" selected>Zoom</option></select>
+<button id="speed" aria-pressed="false">Slow</button><button id="bg">Background</button></nav>
+<script type="module">
+const $=s=>document.querySelector(s),stage=$('main'),canvas=$('canvas'),point=$('i'),ctx=canvas.getContext('2d');
+const {min,max,round,sin,PI}=Math;
+const {size,frames,angles,fps,pivot=0,entries=0,large=0}=await (await fetch('clips.json')).json();
+canvas.width=canvas.height=size;
+import {Acting} from './acting.mjs';
+import {express as drawExpression} from './expression.js';
+const prefix='body/';
+const tracks=await (await fetch('tracks.json')).json();
+const actor=new Acting({frames,angles,fps,pivot,entries},innerWidth/2,innerHeight/2,min(224,innerWidth*.65));
+const sheets=new Map();
+// Retain only the current and adjacent high resolution sheets. The base frames
+// remain available during fast turns and while a larger sheet is decoding.
+const detailed=new Map();
+function detail(key){
+ const hit=detailed.get(key);
+ if(hit){
+  detailed.delete(key);detailed.set(key,hit);
+  return hit.ready?hit.img:null;
+ }
+ if(detailed.size>=4){
+  const oldest=Array.from(detailed.keys()).find(k=>!detailed.get(k).loading);
+  if(!oldest)return null;
+  detailed.delete(oldest);
+ }
+ const entry={img:new Image(),loading:true,ready:false};
+ detailed.set(key,entry);
+ entry.img.src='large/'+prefix+key+'.webp';
+ entry.img.decode().then(()=>{
+  entry.ready=entry.img.width===large*8&&entry.img.height===sheets.get(key).height*large/size;
+  if(!entry.ready)throw Error(key);
+ }).catch(e=>console.warn('Using base resolution',key,e)).finally(()=>{entry.loading=false});
+ return null;
+}
+const interval=entries?frames.run/entries:0;
+frames.pivot=pivot;
+async function load(action,index){
+ const img=new Image();img.src=prefix+action+index+'.webp';await img.decode();
+ if(img.width!==8*size||img.height!==Math.ceil(frames[action]/8)*size)throw Error(img.src);
+ sheets.set(action+index,img);
+}
+async function prepare(){
+ const jobs=[];
+ if(pivot)for(const s of [-1,1])for(let i=0;i<frames.run;i+=interval)jobs.push(['pivot',s+'_'+i]);
+ for(let i=-angles;i<=angles;i++)jobs.push(['run',i]);
+ for(const a of Object.keys(frames).filter(a=>a!=='run'&&a!=='pivot'))for(const s of [-1,1])jobs.push([a,s*angles/2]);
+ await Promise.all(Array.from({length:4},async()=>{while(jobs.length)await load(...jobs.pop())}));
+}
+try{await prepare()}catch(e){$('small').textContent='Could not load the sheets. Reload to try again.';throw e}
+$('small').textContent='Move gently to catch its eye. Click to bat, or pause for a nap.';
+canvas.hidden=point.hidden=false;
+let auto=true,slow=false,last=0,t=0,x=innerWidth/2,y=innerHeight/2,home=0;
+const clamp=(x,a,b)=>min(b,max(a,x));
+function toggle(v){
+ auto=v;home=t;stage.classList.toggle('ready',!v);
+ $('#auto').setAttribute('aria-pressed',v);$('#follow').setAttribute('aria-pressed',!v);
+}
+$('#auto').onclick=()=>toggle(true);
+$('#follow').onclick=()=>toggle(false);
+$('#speed').onclick=e=>{slow=!slow;e.target.setAttribute('aria-pressed',slow)};
+$('#bg').onclick=()=>document.body.classList.toggle('night');
+function move(a,b){
+ actor.point(a,b);
+ x=a;y=b;
+}
+stage.onpointermove=e=>{if(!auto)move(e.clientX,e.clientY)};
+stage.onpointerdown=e=>{toggle(false);move(e.clientX,e.clientY);actor.press()};
+function tick(stamp){
+ const delta=last?clamp((stamp-last)/1000,0,0.05):0;last=stamp;
+ const dt=delta*(slow?0.32:1);
+ t+=dt;
+ if(auto){
+  const u=(t-home)%11.5;
+  const a=clamp((u-0.45)/3.8,0,1)*4*PI;
+  move(innerWidth*(0.5+0.31*sin(a)),innerHeight*(0.5+0.065*sin(a*2)));
+ }
+ const width=min(+$('select').value,innerWidth*0.65);
+ const {key,id,attention}=actor.step(dt,width);
+ const {cx,cy}=actor;
+ const pixels=round(width*devicePixelRatio);
+ const img=(large&&pixels>size?detail(key):null)||sheets.get(key);
+ const tile=img.width/8;
+ const resolution=min(pixels,large||size);
+ if(canvas.width!==resolution)canvas.width=canvas.height=resolution;
+ ctx.clearRect(0,0,resolution,resolution);
+ ctx.drawImage(img,(id%8)*tile,Math.floor(id/8)*tile,tile,tile,0,0,resolution,resolution);
+ ctx.save();
+   ctx.scale(resolution/116,resolution/116);
+   attention.dark=document.body.classList.contains('night');
+   drawExpression(ctx,tracks[key][id],actor.mode,id/(frames[actor.mode]-1),attention);
+   ctx.restore();
+   canvas.dataset.action=actor.mode;
+ const left=clamp(cx-width*0.5,-width*0.18,innerWidth-width*0.82);
+ const top=clamp(cy-width*0.5,-0.17*width,innerHeight-0.81*width);
+ const snap=v=>round(v*devicePixelRatio)/devicePixelRatio;
+ canvas.style.width=width+'px';canvas.style.transform='translate3d('+snap(left)+'px,'+snap(top)+'px,0)';
+ point.style.transform='translate3d('+(x-4.5)+'px,'+(y-4.5)+'px,0)';
+ requestAnimationFrame(tick);
+}
+window.ready=true;requestAnimationFrame(tick);
+</script></html>

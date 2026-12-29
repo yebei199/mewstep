@@ -1,0 +1,202 @@
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f7660b6..0b51b69 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -3320,4 +3320,6 @@ impl State {
+         }
+ 
++        self.niri
++            .react_cat(crate::cat::Input::Move(new_pos.x - pos.x));
+         // Notify a11y.
+         #[cfg(feature = "dbus")]
+@@ -3375,4 +3377,7 @@ impl State {
+         self.niri.pointer_contents.clone_from(&under);
+ 
++        self.niri.react_cat(crate::cat::Input::Move(
++            pos.x - pointer.current_location().x,
++        ));
+         pointer.motion(
+             self,
+@@ -3452,4 +3457,8 @@ impl State {
+ 
+     fn on_pointer_button<I: InputBackend>(&mut self, event: I::PointerButtonEvent) {
++        if event.state() == ButtonState::Pressed {
++            self.niri.react_cat(crate::cat::Input::Press);
++            self.niri.queue_redraw_all();
++        }
+         let pointer = self.niri.seat.get_pointer().unwrap();
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index d516838..7445a46 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -6,4 +6,5 @@ pub mod a11y;
+ pub mod animation;
+ pub mod backend;
++mod cat;
+ pub mod cli;
+ pub mod cursor;
+diff --git a/src/niri.rs b/src/niri.rs
+index d27f400..8d3e70b 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -411,4 +411,13 @@ pub struct Niri {
+     pub cursor_manager: CursorManager,
+     pub cursor_texture_cache: CursorTextureCache,
++    cat: crate::cat::Cat,
++    cat_dot: smithay::backend::renderer::element::memory::MemoryRenderBuffer,
++    cat_timer: Option<(Instant, RegistrationToken)>,
++    cat_frame: RefCell<
++        Option<(
++            (crate::cat::Pose, bool),
++            smithay::backend::renderer::element::memory::MemoryRenderBuffer,
++        )>,
++    >,
+     pub cursor_shape_manager_state: CursorShapeManagerState,
+     pub dnd_icon: Option<DndIcon>,
+@@ -3128,4 +3137,15 @@ impl Niri {
+             cursor_manager,
+             cursor_texture_cache: Default::default(),
++            cat: crate::cat::Cat::new(Instant::now()),
++            cat_dot: smithay::backend::renderer::element::memory::MemoryRenderBuffer::from_slice(
++                &crate::cat::dot(),
++                Fourcc::Abgr8888,
++                (crate::cat::DOT, crate::cat::DOT),
++                1,
++                Transform::Normal,
++                None,
++            ),
++            cat_timer: None,
++            cat_frame: RefCell::default(),
+             cursor_shape_manager_state,
+             dnd_icon: None,
+@@ -4335,4 +4355,45 @@ impl Niri {
+     }
+ 
++    pub(crate) fn react_cat(&mut self, input: crate::cat::Input) {
++        if self.is_locked() {
++            return;
++        }
++        let now = Instant::now();
++        self.cat.react(input, now);
++        self.schedule_cat(now);
++    }
++
++    fn schedule_cat(&mut self, now: Instant) {
++        let refresh = self.output_under_cursor()
++            .and_then(|output| self.output_state.get(&output))
++            .and_then(|state| state.frame_clock.refresh_interval());
++        let next = self.cat.repaint_at(now, refresh);
++        if self.cat_timer.as_ref().is_some_and(|(at, _)| *at <= next) {
++            return;
++        }
++        if let Some((_, token)) = self.cat_timer.take() {
++            self.event_loop.remove(token);
++        }
++        match self
++            .event_loop
++            .insert_source(Timer::from_deadline(next), |_, _, state| {
++                state.niri.cat_timer = None;
++                let niri = &mut state.niri;
++                if let Some(output) = niri.output_under_cursor() {
++                    if !niri.is_locked() && niri.tablet_cursor_location.is_none()
++                        && !niri.screenshot_ui.is_open()
++                        && !matches!(niri.cursor_manager.get_render_cursor(output.current_scale().integer_scale()), RenderCursor::Hidden)
++                    {
++                        niri.queue_redraw(&output);
++                        niri.schedule_cat(Instant::now());
++                    }
++                }
++                TimeoutAction::Drop
++            }) {
++            Ok(token) => self.cat_timer = Some((next, token)),
++            Err(err) => warn!("cat timer: {err:?}"),
++        }
++    }
++
+     pub fn render_pointer<R: NiriRenderer>(
+         &self,
+@@ -4354,4 +4415,8 @@ impl Niri {
+         let cursor_scale = output_scale.integer_scale();
+         let render_cursor = self.cursor_manager.get_render_cursor(cursor_scale);
++        let show_cat = !matches!(render_cursor, RenderCursor::Hidden)
++            && self.tablet_cursor_location.is_none()
++            && !self.is_locked()
++            && !self.screenshot_ui.is_open();
+ 
+         let output_scale = Scale::from(output.current_scale().fractional_scale());
+@@ -4359,4 +4424,20 @@ impl Niri {
+         match render_cursor {
+             RenderCursor::Hidden => (),
++            _ if show_cat => {
++                let r = f64::from(crate::cat::DOT) / 2.;
++                let pos = pointer_pos - Point::<f64, Logical>::from((r, r));
++                match MemoryRenderBufferRenderElement::from_buffer(
++                    renderer,
++                    pos.to_physical_precise_round(output_scale),
++                    &self.cat_dot,
++                    None,
++                    None,
++                    None,
++                    Kind::Cursor,
++                ) {
++                    Ok(element) => push(element.into()),
++                    Err(err) => warn!("cursor dot: {err:?}"),
++                }
++            }
+             RenderCursor::Surface { surface, hotspot } => {
+                 let pointer_pos =
+@@ -4401,4 +4482,53 @@ impl Niri {
+         }
+ 
++        if show_cat {
++            use crate::cat::{pixels, SIZE};
++            use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
++            let bounds = self.global_space.output_geometry(output).unwrap().size;
++            let (pose, left, _) = self.cat.sample(Instant::now());
++            let mut current = self.cat_frame.borrow_mut();
++            let frame = (pose, left);
++            let (previous, buffer) = current.get_or_insert_with(|| {
++                let buffer = MemoryRenderBuffer::from_slice(
++                    &pixels(pose, left),
++                    Fourcc::Abgr8888,
++                    (SIZE, SIZE),
++                    1,
++                    Transform::Normal,
++                    None,
++                );
++                (frame, buffer)
++            });
++            if *previous != frame {
++                buffer.render().draw::<_, std::convert::Infallible>(|rgba| {
++                    rgba.copy_from_slice(&pixels(pose, left));
++                    Ok(vec![Rectangle::from_size((SIZE, SIZE).into())])
++                }).unwrap();
++                *previous = frame;
++            }
++            let (dx, dy) = pose.offset(left);
++            let mut origin = pointer_pos;
++            origin.x = (origin.x + dx).clamp(0., (bounds.w - SIZE).max(0) as f64);
++            origin.y = (origin.y + dy).clamp(0., (bounds.h - SIZE).max(0) as f64);
++            if pointer_pos.x >= 0.
++                && pointer_pos.y >= 0.
++                && pointer_pos.x < bounds.w as f64
++                && pointer_pos.y < bounds.h as f64
++            {
++                match MemoryRenderBufferRenderElement::from_buffer(
++                    renderer,
++                    origin.to_physical_precise_round(output_scale),
++                    buffer,
++                    None,
++                    None,
++                    None,
++                    Kind::Cursor,
++                ) {
++                    Ok(element) => push(element.into()),
++                    Err(err) => warn!("cat texture: {err:?}"),
++                }
++            }
++        }
++
+         if let Some(dnd_icon) = self.dnd_icon.as_ref() {
+             let pointer_pos =
