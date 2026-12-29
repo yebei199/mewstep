@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Local scheduling probe. Does not measure scanout or compositor rendering.
-use cat_cursor::{Cat, Input, pixels};
+use mewstep::{Cat, Input, pixels};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 use std::{hint, thread};

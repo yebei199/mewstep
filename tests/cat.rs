@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Check deadlines, facing, interruptions, and phase stability at input rates above refresh.
-use cat_cursor::{Cat, Input, Pose, SIZE, pixels};
+use mewstep::{Cat, Input, Pose, SIZE, pixels};
 use std::time::{Duration, Instant};
 fn at(t: Instant, ms: u64) -> Instant {
     t + Duration::from_millis(ms)
@@ -11,7 +11,7 @@ fn pose(cat: &Cat, now: Instant) -> Pose {
 
 #[test]
 fn dot_is_centered_and_contrasts_with_both_backgrounds() {
-    use cat_cursor::{DOT, dot};
+    use mewstep::{DOT, dot};
     let data = dot();
     let pixels = data.as_chunks::<4>().0;
     let width = DOT as usize;

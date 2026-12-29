@@ -1,4 +1,4 @@
-# Cat Cursor
+# Mewstep
 
 A small tuxedo kitten for [niri](https://github.com/niri-wm/niri). Move the
 pointer to run, reverse direction to turn, click to bat a paw, or leave
@@ -21,18 +21,48 @@ This is a source patch for **niri 26.04 at
 It replaces ordinary system and application cursor shapes, including
 text and resize cursors. It leaves hidden pointers, tablet cursors, the
 lock screen and the screenshot UI alone. The kitten can appear in captures
-that include the cursor. There is no runtime toggle.
+that include the cursor.
+
+## Nix and live switching
+
+Run `nix build .#niri` for the patched compositor. The default size is 72
+logical pixels. In the niri config, add this line outside the cursor block
+to keep the local preference separate from managed settings.
+
+```kdl
+include "./mewstep.kdl" optional=true
+```
+
+After starting a session with this build, use `nix run .#mewstep -- system`
+or install `packages.<system>.mewstep` for the short commands below.
+
+| Command | Result |
+| --- | --- |
+| `mewstep system` | Restore native system and application cursors. |
+| `mewstep cat` | Use the kitten and dot at the default 72 px. |
+| `mewstep 96` | Use a larger kitten. |
+| `mewstep theme Bibata-Modern-Ice` | Use an installed XCursor theme for compositor-drawn cursors. |
+
+Applications that draw their own cursors control those shapes in system
+and theme modes. Selecting an unavailable theme can trigger niri's fallback
+cursor. The helper owns `$XDG_CONFIG_HOME/niri/mewstep.kdl` (default
+`~/.config/niri/mewstep.kdl`). For a custom config location, set
+`mewstep-size 0` or a size from 1 to 255 directly inside `cursor { ... }`.
+niri reloads the file in the running session. A new compositor binary
+takes effect at the next login.
+
+## Apply the patch manually
 
 Use a Linux graphical session, Git, Bash and the Rust toolchain. Start in
 this repository. Use a separate niri checkout for testing.
 
 ```sh
 cargo test --locked
-bash patch.sh > cat-cursor.patch
+bash patch.sh > mewstep.patch
 git clone https://github.com/niri-wm/niri.git ../niri
 git -C ../niri switch --detach a5920c9c3db8720074955276b87df7b1958ef9e2
-git -C ../niri apply --check "$PWD/cat-cursor.patch"
-git -C ../niri apply "$PWD/cat-cursor.patch"
+git -C ../niri apply --check "$PWD/mewstep.patch"
+git -C ../niri apply "$PWD/mewstep.patch"
 ```
 
 Follow [niri's build instructions](https://github.com/niri-wm/niri/wiki/Building)
@@ -47,7 +77,7 @@ cargo run --locked --bin niri -- -c "$config"
 
 Move the pointer inside the window. Close the window to exit. This leaves
 the installed session unchanged. To reverse the patch, run
-`git apply -R /absolute/path/to/cat-cursor.patch` in the niri checkout.
+`git apply -R /absolute/path/to/mewstep.patch` in the niri checkout.
 
 ## Build the editable model
 
@@ -79,7 +109,7 @@ sampling path. This excludes compositor rendering and physical display refresh.
 
 ## License and credits
 
-Copyright 2026 Cat Cursor contributors. All original code, artwork and
+Copyright 2026 Mewstep contributors. All original code, artwork and
 animation in this repository are available under the
 [GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`), without warranty.
 You can redistribute and modify them under the terms of that license.

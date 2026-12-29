@@ -1,11 +1,15 @@
 [package]
-name = "cat-cursor"
+name = "mewstep"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
 [lib]
 path = "src/cat.rs"
+
+[[bin]]
+name = "mewstep"
+path = "cli.rs"
 
 [dependencies]
 png = "0.18.1"

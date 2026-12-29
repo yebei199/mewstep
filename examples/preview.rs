@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Stream one 120 Hz sequence of native premultiplied textures.
-use cat_cursor::{Cat, Input, pixels};
+use mewstep::{Cat, Input, pixels};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 fn main() -> io::Result<()> {

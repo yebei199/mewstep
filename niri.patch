@@ -1,3 +1,49 @@
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 9f4933c..a2af488 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1321,4 +1321,5 @@ mod tests {
+                 xcursor-theme "breeze_cursors"
+                 xcursor-size 16
++                mewstep-size 0
+                 hide-when-typing
+                 hide-after-inactive-ms 3000
+@@ -2004,4 +2005,5 @@ mod tests {
+                 xcursor_theme: "breeze_cursors",
+                 xcursor_size: 16,
++                mewstep_size: 0,
+                 hide_when_typing: true,
+                 hide_after_inactive_ms: Some(
+diff --git a/niri-config/src/misc.rs b/niri-config/src/misc.rs
+index 66a200c..a5a17ff 100644
+--- a/niri-config/src/misc.rs
++++ b/niri-config/src/misc.rs
+@@ -19,4 +19,5 @@ pub struct Cursor {
+     pub xcursor_theme: String,
+     pub xcursor_size: u8,
++    pub mewstep_size: u8,
+     pub hide_when_typing: bool,
+     pub hide_after_inactive_ms: Option<u32>,
+@@ -28,4 +29,5 @@ impl Default for Cursor {
+             xcursor_theme: String::from("default"),
+             xcursor_size: 24,
++            mewstep_size: 72,
+             hide_when_typing: false,
+             hide_after_inactive_ms: None,
+@@ -40,4 +42,6 @@ pub struct CursorPart {
+     #[knuffel(child, unwrap(argument))]
+     pub xcursor_size: Option<u8>,
++    #[knuffel(child, unwrap(argument))]
++    pub mewstep_size: Option<u8>,
+     #[knuffel(child)]
+     pub hide_when_typing: Option<Flag>,
+@@ -48,5 +52,5 @@ pub struct CursorPart {
+ impl MergeWith<CursorPart> for Cursor {
+     fn merge_with(&mut self, part: &CursorPart) {
+-        merge_clone!((self, part), xcursor_theme, xcursor_size);
++        merge_clone!((self, part), xcursor_theme, xcursor_size, mewstep_size);
+         merge!((self, part), hide_when_typing);
+         merge_clone_opt!((self, part), hide_after_inactive_ms);
 diff --git a/src/input/mod.rs b/src/input/mod.rs
 index f7660b6..0b51b69 100644
 --- a/src/input/mod.rs
@@ -37,7 +83,7 @@ index d516838..7445a46 100644
  pub mod cli;
  pub mod cursor;
 diff --git a/src/niri.rs b/src/niri.rs
-index d27f400..8d3e70b 100644
+index d27f400..d303eac 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -411,4 +411,13 @@ pub struct Niri {
@@ -54,7 +100,25 @@ index d27f400..8d3e70b 100644
 +    >,
      pub cursor_shape_manager_state: CursorShapeManagerState,
      pub dnd_icon: Option<DndIcon>,
-@@ -3128,4 +3137,15 @@ impl Niri {
+@@ -1816,4 +1825,5 @@ impl State {
+         let mut xwls_changed = false;
+         let mut old_config = self.niri.config.borrow_mut();
++        let toggle_cat = (old_config.cursor.mewstep_size == 0) != (config.cursor.mewstep_size == 0);
+ 
+         // Reload the cursor.
+@@ -1988,4 +1998,11 @@ impl State {
+         // Release the borrow.
+         drop(old_config);
++        if toggle_cat {
++            if let Some((_, token)) = self.niri.cat_timer.take() {
++                self.niri.event_loop.remove(token);
++            }
++            self.niri.cat = crate::cat::Cat::new(Instant::now());
++            self.niri.react_cat(crate::cat::Input::Move(0.));
++        }
+ 
+         // Now with a &mut self we can reload the xkb config.
+@@ -3128,4 +3145,15 @@ impl Niri {
              cursor_manager,
              cursor_texture_cache: Default::default(),
 +            cat: crate::cat::Cat::new(Instant::now()),
@@ -70,11 +134,11 @@ index d27f400..8d3e70b 100644
 +            cat_frame: RefCell::default(),
              cursor_shape_manager_state,
              dnd_icon: None,
-@@ -4335,4 +4355,45 @@ impl Niri {
+@@ -4335,4 +4363,45 @@ impl Niri {
      }
  
 +    pub(crate) fn react_cat(&mut self, input: crate::cat::Input) {
-+        if self.is_locked() {
++        if self.is_locked() || self.config.borrow().cursor.mewstep_size == 0 {
 +            return;
 +        }
 +        let now = Instant::now();
@@ -116,16 +180,17 @@ index d27f400..8d3e70b 100644
 +
      pub fn render_pointer<R: NiriRenderer>(
          &self,
-@@ -4354,4 +4415,8 @@ impl Niri {
+@@ -4354,4 +4423,9 @@ impl Niri {
          let cursor_scale = output_scale.integer_scale();
          let render_cursor = self.cursor_manager.get_render_cursor(cursor_scale);
-+        let show_cat = !matches!(render_cursor, RenderCursor::Hidden)
++        let size = i32::from(self.config.borrow().cursor.mewstep_size);
++        let show_cat = size > 0 && !matches!(render_cursor, RenderCursor::Hidden)
 +            && self.tablet_cursor_location.is_none()
 +            && !self.is_locked()
 +            && !self.screenshot_ui.is_open();
  
          let output_scale = Scale::from(output.current_scale().fractional_scale());
-@@ -4359,4 +4424,20 @@ impl Niri {
+@@ -4359,4 +4433,20 @@ impl Niri {
          match render_cursor {
              RenderCursor::Hidden => (),
 +            _ if show_cat => {
@@ -146,7 +211,7 @@ index d27f400..8d3e70b 100644
 +            }
              RenderCursor::Surface { surface, hotspot } => {
                  let pointer_pos =
-@@ -4401,4 +4482,53 @@ impl Niri {
+@@ -4401,4 +4491,54 @@ impl Niri {
          }
  
 +        if show_cat {
@@ -176,8 +241,9 @@ index d27f400..8d3e70b 100644
 +            }
 +            let (dx, dy) = pose.offset(left);
 +            let mut origin = pointer_pos;
-+            origin.x = (origin.x + dx).clamp(0., (bounds.w - SIZE).max(0) as f64);
-+            origin.y = (origin.y + dy).clamp(0., (bounds.h - SIZE).max(0) as f64);
++            let ratio = f64::from(size) / f64::from(SIZE);
++            origin.x = (origin.x + dx * ratio).clamp(0., (bounds.w - size).max(0) as f64);
++            origin.y = (origin.y + dy * ratio).clamp(0., (bounds.h - size).max(0) as f64);
 +            if pointer_pos.x >= 0.
 +                && pointer_pos.y >= 0.
 +                && pointer_pos.x < bounds.w as f64
@@ -189,7 +255,7 @@ index d27f400..8d3e70b 100644
 +                    buffer,
 +                    None,
 +                    None,
-+                    None,
++                    Some((size, size).into()),
 +                    Kind::Cursor,
 +                ) {
 +                    Ok(element) => push(element.into()),

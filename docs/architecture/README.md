@@ -6,6 +6,12 @@ calloop timer requests repaint of the output under the cursor. A hidden
 cursor, tablet, lock screen or screenshot UI suppresses the cat. Animation
 scheduling resumes on the next pointer input.
 
+The cursor configuration owns the displayed size. Crossing zero cancels
+the pending timer and resets the player. While disabled, the compositor
+passes through the original cursor and skips animation input. Other
+resizes preserve the current action and scale its offset with the image.
+The helper atomically replaces a separate, optional KDL include.
+
 The Rust controller records input against a monotonic epoch. Rendering samples
 a copy of the state. Expired phases are resolved by their deadlines, so a
 late repaint does not restart an action or shift the clock. A turn starts
