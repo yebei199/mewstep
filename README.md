@@ -11,6 +11,9 @@ bounds as the dot approaches a screen edge. The compositor reads frames
 from one PNG. No browser, Blender process or separate input monitor runs
 on the desktop.
 
+See the [original kitten design and eight pose studies](docs/concept/README.md)
+for the early sketches and the changes made at cursor size.
+
 ## Try v0.1.0 in a window
 
 This is a source patch for **niri 26.04 at

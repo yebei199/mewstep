@@ -1,0 +1,36 @@
+# From silhouette to cursor
+
+The first sketch put the kitten beside a dot so the click target would
+stay easy to find. The white chest and socks helped separate the paws
+from the body as the kitten moved.
+
+<img src="tuxedo.webp" width="360" alt="Early sitting kitten with tall ears, gold ring eyes, a white chest and white paws beside a black dot">
+
+## Pose studies
+
+![Eight proposed poses for a tuxedo kitten, from sitting to sleeping](poses.webp)
+
+Read each row from left to right. The upper row explores sitting, running,
+batting and grabbing the dot. The lower row explores rolling, dizziness,
+getting sleepy and curling up. Grabbing, rolling and dizziness remain
+sketches. The native cursor runs, turns, bats, sits, lies down and sleeps.
+
+## What changed at cursor size
+
+The finished kitten has a shorter face and smaller ears. Amber crescents
+replace the full gold rings. Whiskers extend beyond the cheeks, and the
+white patch starts at the chest. Keeping the chin dark avoids a pale arc
+that looked like a frown at small sizes.
+
+![Native frames showing the kitten waking, turning, batting and settling down](../preview.gif)
+
+These two AI-assisted concept studies document the design process.
+The [artwork pipeline](../../art/README.md) generates the shipped frames
+from the Blender rig and drawn portrait. It does not read these images.
+
+## External references
+
+[Cat Cursor by Bitan](https://www.catcursor.space/) inspired the pointer
+interaction. Eadweard Muybridge’s [cat changing from a trot to a gallop](https://commons.wikimedia.org/wiki/File:Cat_trotting,_changing_to_a_gallop.gif)
+helped us study the timing of the stride and tail. These references are
+linked separately and remain outside the project's license.
