@@ -1,6 +1,7 @@
 # Let niri draw the cursor at the original hotspot
 
-**Accepted and implemented · 2026-12-29**
+**Accepted and implemented · 2026-12-29. Since 0.3.0 the ball of yarn, centered
+on the hotspot, replaces the dot.**
 
 A click must land at the same coordinate whether the kitten is asleep,
 running or crossing to the other side of the pointer. The user also needs

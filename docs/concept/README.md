@@ -34,7 +34,7 @@ replace the full gold rings. Whiskers extend beyond the cheeks, and the
 white patch starts at the chest. Keeping the chin dark avoids a pale arc
 that looked like a frown at small sizes.
 
-![Native frames showing the kitten waking, turning, batting and settling down](../preview.gif)
+![Native frames showing the kitten waking, turning, batting and settling down](../preview.webp)
 
 The two AI-assisted cursor sketches document the design process.
 The [artwork pipeline](../../art/README.md) generates the shipped frames
@@ -46,3 +46,11 @@ from the Blender rig and drawn portrait. It does not read these images.
 interaction. Eadweard Muybridge’s [cat changing from a trot to a gallop](https://commons.wikimedia.org/wiki/File:Cat_trotting,_changing_to_a_gallop.gif)
 helped us study the timing of the stride and tail. These references are
 linked separately and remain outside the project's license.
+
+## The paper kitten
+
+The [pose sheet](paper-poses.webp) and the [gallop sheet](paper-gallop.webp) were
+generated with OpenAI's image model from the earlier kitten. They set the
+proportions, the cream gaps and the white border. The joints in
+[art/paper](../../art/README.md#the-paper-kitten) were measured on them. No pixel of
+either sheet is part of the theme.

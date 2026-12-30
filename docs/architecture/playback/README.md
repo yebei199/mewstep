@@ -1,41 +1,43 @@
 # Playback
 
-The [theme manifest](../../../theme/kitten.json) describes the same tiles
-that the [player in the fork](https://github.com/yebei199/niri/blob/mewstep/src/animated_cursor/playback.rs) indexes.
-Each tile is 72 × 72 pixels. Four tiles per row and 211 rows give a
-288 × 15192 pixel atlas. Frame numbers below start at zero.
+The [manifest](../../../theme/kitten.json) is generated from the table in
+[clips.js](../../../art/paper/clips.js). The [player](../../../src/playback.rs)
+runs it at 60 ticks per second.
 
-| Indices | Count | Sequence | Timing |
-| --- | ---: | --- | --- |
-| 0–191 | 192 | Idle | 60 frames/s |
-| 192–287 | 96 | Sleep | 30 frames/s |
-| 288–391 | 104 | Lie down | Reverse at 4× speed to rise |
-| 392–455 | 64 | Sit | Reverse at 3× speed to stand |
-| 456–519 | 64 | Bat a paw | One pass per press |
-| 520–539 | 20 | Start and brake | Ten paired views |
-| 540–587 | 48 | Run | 400 ms per stride |
-| 588–843 | 256 | Turn | Eight entry phases, 32 frames each |
+| State | Shows | Leaves for |
+| --- | --- | --- |
+| sit | Look around, blink, wag. Six seconds per round at 30 poses/s | run, pat, hug. Sleep after 10 s without input |
+| run | One stride in 0.4 s, tilted with the pointer | turn on reversal, brake after 110 ms without motion |
+| turn | Eight phases, 0.25 s each | run, mirrored |
+| brake, settle | Front paws brace, then sit down | sit. Motion, click and scroll interrupt settling |
+| pat, unpat | Raise a paw, slap the ball, take it back | sit |
+| hug | Paw at the ball with alternating hands | back while scrolling goes on, sit after 0.8 s without |
+| back | Juggle with four feet | sit after 0.9 s without scrolling |
+| sleep | One breath in four seconds at 15 poses/s | run on motion, sit on a click, hug on scrolling |
 
-## Timing and input
+States named `a-b` in the manifest are bridges from *a* to *b*. A bridge
+finishes before anything else can happen. The longest one on the way to a
+run takes 0.4 s. The ball stays on the pointer throughout.
 
-The theme runs at 120 ticks per second. Idle
-holds a pose for two ticks and sleep holds it for four. The other clips
-normally advance every tick. At 100 Hz a stride takes about 40 screen
-refreshes. At 120 Hz it takes 48. Both cover 400 ms.
+A nudge below 7 px does not start a run. The hug and the juggling need 24 px,
+because fingers on a wheel move the mouse. A reversal needs 3 px.
 
-After 14 ticks without input, the player brakes toward a stride boundary.
-After 378 ticks of quiet it can leave idle and lie down. Movement during
-descent reverses the pose partway through. Small opposite motions
-accumulate before a turn, so a jittering pointer need not reverse the gait.
-The timer accounts for the output refresh interval where available.
+## Cost
 
-## Memory
+Measured with the release build in a nested session at 96 px, in percent of
+one CPU core:
 
-Decoding to premultiplied RGBA needs 17,501,184 bytes for the atlas.
-A live tile uses 20,736 bytes and the dot uses 400 bytes. These figures
-exclude PNG decoding scratch space, renderer textures and the previous
-theme during a reload. A size override scales the tile at draw time.
+| | Kitten | niri, drawing included |
+| --- | --- | --- |
+| Sitting | 2 % | 1 % |
+| Running without a pause | 7 % | 3 % |
+| Sleeping | 1 % | 1 % |
 
-[Timing and interaction tests](https://github.com/yebei199/niri/blob/mewstep/src/animated_cursor/tests.rs) ·
-[Atlas test](../../../tests/theme.rs) ·
-[Clock decision](../../adr/playback/clock.md)
+The process holds 14 MB, of which 13 MB are the program file with its frames,
+shared with the disk cache. It sleeps while the pointer is hidden.
+
+[Player tests](../../../src/tests.rs) ·
+[Seam tests](../../../art/paper/clips.test.mjs) ·
+[Frame tests](../../../tests/theme.rs) ·
+[Clock decision](../../adr/playback/clock.md) ·
+[Graph decision](../../adr/themes/state-graph.md)

@@ -1,23 +1,20 @@
 # Artwork
 
-The [concept studies](../../concept/README.md) show the visual references.
-The build starts from the source files below. It needs no saved Blender scene
-or original photographs.
-
-| Stage | Input | Result |
+| Stage | Source | Result |
 | --- | --- | --- |
-| Rig | [kit.py](../../../art/kit.py) with Blender and Rigify | Editable mesh, bones, constraints, camera and keyframes in `target/kit/kit.blend` |
-| Pose rendering | [sheets.py](../../../art/sheets.py) | Body views, depth ordering and projected head motion |
-| Face | [portrait.js](../../../art/portrait.js) and [expression.js](../../../art/expression.js) | Head, eyes and whiskers aligned to the projected pose |
-| Packaging | [native.mjs](../../../art/native.mjs) | [72 px frame atlas](../../../theme/kitten.png) |
+| Poses | [poses.js](../../../art/paper/poses.js), [run-keys.js](../../../art/paper/run-keys.js) | Joints, thickness, paws and chest for each key pose |
+| Movement | [clips.js](../../../art/paper/clips.js) | Numbered frames, bridges between states and the state graph |
+| Drawing | [draw.js](../../../art/paper/draw.js) | One picture per frame |
+| Packaging | [pack.mjs](../../../art/paper/pack.mjs) | [Manifest](../../../theme/kitten.json) and `theme/kitten.frames` |
 
-The web preview can move the eyes continuously. The native image contains
-the expressions baked into its frames. Opening the Blender scene shows
-the underlying model before the flat portrait pass.
+All limbs are swept along their joints into one skin, whose seams are then
+rounded. A limb in front leaves a slim cream gap, made by shifting its own
+outline. The white border is the grown silhouette. Whiskers are cream over
+fur and dark outside it.
 
-To change a joint, edit the rig generator. To change the eyes, edit the
-portrait and expression code. Rebuild the frame atlas and verify its
-[layout](../playback/README.md) before distributing it.
+A bridge takes the pose and speed at its start and the moving target at its
+end. The difference fades without a jerk, soonest for the head and last for
+the tip of the tail.
 
-[Rebuild commands and dependencies](../../../art/README.md) ·
-[Rendering decision](../../adr/artwork/baked-poses.md)
+[Rebuild commands](../../../art/README.md) ·
+[Decision](../../adr/artwork/paper-joints.md)

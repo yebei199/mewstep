@@ -1,6 +1,8 @@
 # Sample motion on an absolute clock
 
-**Accepted and implemented · 2026-12-29**
+**Accepted and implemented · 2026-12-29. The numbers describe the 0.2.0
+kitten. Since 0.3.0 the theme runs at 60 ticks per second and a reversal
+starts at once from the nearest of eight stored phases.**
 
 A 100 Hz display and a 120 Hz display should show the same stride
 duration. Two mice with different report rates should give the kitten

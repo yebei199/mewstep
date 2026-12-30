@@ -1,16 +1,52 @@
-# Rebuild the artwork
+# Artwork
 
-The repository already includes the final PNG. Only artwork changes
-require these tools. The kitten mesh, skinning, material setup and animation
-are defined in `kit.py`. It uses Blender's bundled Rigify cat metarig.
-The flat face and whiskers are Canvas paths in `portrait.js`. The preview
-GIF in the project README was rendered from the Rust player in v0.1.0,
-which the fork reproduces frame for frame.
+Only artwork changes need these tools. The finished frames are attached to the
+[release](https://github.com/yebei199/mewstep/releases) that first used them,
+because every new pack would stay in the history of the repository forever.
+
+## The paper kitten
+
+Everything in [paper/](paper/) is code. No model, texture or font is involved.
+
+| File | Contents |
+| --- | --- |
+| [poses.js](paper/poses.js) | Sitting, slapping, hugging, juggling, sleeping and braking: joints, thickness, paws, chest |
+| [run-keys.js](paper/run-keys.js) | Eight key poses of one gallop stride |
+| [clips.js](paper/clips.js) | How each movement plays, the bridges between them, and the rules that lead from one to the next |
+| [draw.js](paper/draw.js) | Joints to paper: skin, face, whiskers, yarn, cream gaps and the white border |
+| [pack.mjs](paper/pack.mjs) | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames` |
+
+The spine has five joints, the tail thirteen and each leg four and a paw.
+A bridge lets the head arrive first and the tip of the tail last. The poses
+were traced from the [target sheets](../docs/concept/README.md#the-paper-kitten).
+
+With Node.js 24, a Chromium browser, playwright-core and pngquant, run:
+
+```sh
+export CHROME=/usr/bin/chromium
+npm install --no-save --package-lock=false playwright-core@1.66.0
+node --test art/paper/clips.test.mjs
+node art/paper/pack.mjs node_modules/playwright-core
+cargo test --locked
+```
+
+The first test checks that no joint jumps where two clips meet. Rasterization
+can vary slightly by browser.
+
+Attach the new `theme/kitten.frames` to the next release, and put its address
+and hash into [flake.nix](../flake.nix). `nix hash file theme/kitten.frames`
+prints the hash. `node art/paper/preview.mjs` renews the picture in the README.
+
+# The earlier Blender kitten
+
+Version 0.2.0 shipped a kitten built from `kit.py`, with Blender's bundled
+Rigify cat metarig, and a flat face drawn by `portrait.js`. Its sources are
+still here. They no longer produce the theme.
 
 ## What the Blender file contains
 
-The [model build](../README.md#build-the-editable-model) requires only
-Blender with Rigify. It creates the `Tuxedo` mesh, the `Kit` armature,
+`blender -b --factory-startup --python-exit-code 1 -P art/kit.py` requires
+only Blender 5.3 with Rigify. It creates the `Tuxedo` mesh, the `Kit` armature,
 the `Focus` target, materials, a blink shape key and a studio camera.
 The file is generated locally and is excluded from Git. Save manual edits
 under another name before running the generator again.
@@ -31,7 +67,7 @@ pass leaves the 3D head out of the body layer and records its pose.
 [portrait.js](portrait.js) to that pose. Rendering the Blender scene
 alone shows the underlying 3D design.
 
-## Rebuild the full cursor
+## Rebuild its atlas
 
 Use Blender 5.3 with Rigify and a working EEVEE renderer, ImageMagick 7,
 Node.js 24, playwright-core and a local Chromium browser. Run these commands
@@ -48,13 +84,13 @@ node art/check-sheets.mjs
 node art/check-sheets.mjs acting/large
 node --test art/acting.test.mjs
 node art/native.mjs node_modules/playwright-core
-cargo test --locked
 ```
 
 The scripts regenerate `target/kit/kit.blend`, render the intermediate
 layers and build a browser player in `target/ink/acting/`. Serve that
-directory through a local HTTP server to try it. The final export replaces
-`theme/kitten.png`. Save manual edits elsewhere before regenerating.
+directory through a local HTTP server to try it. The final export writes
+`theme/kitten.png`, which nothing reads any more. Save manual edits elsewhere
+before regenerating.
 Rasterization and palette selection can vary by renderer and version.
 
 The scripts use Blender and Chromium locally. They require no external

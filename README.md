@@ -1,93 +1,85 @@
 # Mewstep
 
-A small tuxedo kitten for [niri](https://github.com/niri-wm/niri). Move the
-pointer to run, reverse direction to turn, click to bat a paw, or leave
-the kitten alone for a nap.
+A small tuxedo kitten for [niri](https://github.com/niri-wm/niri), cut out of
+paper. Move the pointer and it chases its ball of yarn. Scroll and it hugs
+the ball, keep scrolling and it rolls over to juggle. Click to make it slap
+the ball, or leave it alone for a nap.
 
-![A kitten wakes up, runs in both directions, sits, bats and goes back to sleep](docs/preview.gif)
+![The kitten runs, turns, hugs the ball, juggles it on its back and falls asleep](docs/preview.webp)
 
-The 10 px dot marks the original hotspot. The 72 px kitten stays in
-bounds as the dot approaches a screen edge. The compositor reads frames
-from one PNG. No browser, Blender process or separate input monitor runs
-on the desktop.
+The center of the ball is the hotspot. The kitten is 96 px tall when it sits.
+The kitten is a small program of its own. It uses no browser and reads no
+input devices.
 
 See [the early long-haired Unicat design](docs/README.md) and
 [the first cursor sketch and eight pose studies](docs/concept/README.md).
 
 ## Requirements
 
-Mewstep is a cursor theme, a JSON manifest and one PNG. Stock niri has no
-interface for animated themes, so it needs the
+Stock niri has no way for another program to draw the pointer. Mewstep needs the
 [`mewstep` branch of our niri fork](https://github.com/yebei199/niri/tree/mewstep),
-which adds that loader on top of upstream niri 26.12.
+which adds [a small socket for that](https://github.com/yebei199/niri/blob/mewstep/POINTER-COMPANION.md)
+on top of upstream niri 26.12 and nothing about cats.
 
-The theme replaces ordinary system and application cursor shapes, including
+The kitten replaces ordinary system and application cursor shapes, including
 text and resize cursors. It leaves hidden pointers, tablet cursors, the
-lock screen and the screenshot UI alone. The kitten can appear in captures
-that include the cursor.
+lock screen and the screenshot UI alone. It can appear in captures that
+include the cursor.
 
-## Install and switch live
+## Install
 
-Run `nix build .#niri` for the compositor and `nix build .#theme` for the
-theme. Without Nix, follow [niri's build instructions](https://github.com/niri-wm/niri/wiki/Building)
-in a checkout of the fork and use [the manifest here](theme/kitten.json).
-Name the theme in the niri config, using a path that survives upgrades,
-and include the helper's file after it.
+Run `nix build .#niri` for the compositor and `nix build .#mewstep` for the
+kitten. Without Nix, follow [niri's build instructions](https://github.com/niri-wm/niri/wiki/Building)
+in a checkout of the fork. Then build the kitten here, with its frames from the release:
 
-```kdl
-cursor {
-    animation-theme "/path/to/kitten.json"
-}
-include "./mewstep.kdl" optional=true
+```sh
+curl -L -o theme/kitten.frames https://github.com/yebei199/mewstep/releases/download/v0.3.0/kitten.frames
+cargo build --release --locked
 ```
 
-In a session running that build, use `nix run .#mewstep -- system` or
-install `packages.<system>.mewstep` for the short commands below.
+Start `mewstep run` with the session, for example as a systemd user service:
+
+```ini
+[Unit]
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/path/to/mewstep run
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+Only a new niri needs a new login. A new kitten takes effect when its service
+restarts, and the old one stays on screen until the new one has drawn itself.
+If the kitten crashes, the ordinary pointer returns within two seconds.
 
 | Command | Result |
 | --- | --- |
-| `mewstep system` | Restore native system and application cursors. |
-| `mewstep cat` | Use the kitten and dot at the default 72 px. |
-| `mewstep 96` | Use a larger kitten. |
-| `mewstep theme Bibata-Modern-Ice` | Use an installed XCursor theme for compositor-drawn cursors. |
-| `mewstep animation /path/to/blink.json` | Use another animated theme. |
+| `mewstep run` | Draw the pointer of the running session |
+| `mewstep run /path/to/theme.json` | The same with other artwork |
+| `mewstep system` | Show ordinary pointers |
+| `mewstep cat` | Show the kitten at its own size, 96 px |
+| `mewstep 128` | Show it at another size, up to 512 |
 
-Applications that draw their own cursors control those shapes in system
-and theme modes. Selecting an unavailable theme can trigger niri's fallback
-cursor. The helper owns `$XDG_CONFIG_HOME/niri/mewstep.kdl` (default
-`~/.config/niri/mewstep.kdl`). niri reloads the file in the running
-session. A new compositor binary takes effect at the next login.
+The last three are remembered in `$XDG_STATE_HOME/mewstep/size` and reach the
+running kitten within a second.
 
-The path behind `mewstep cat` is compiled in. The Nix package points into
-the store, where an old version can be garbage collected. To avoid that,
-install the theme at a fixed path and build the helper with
-`MEWSTEP_MANIFEST` set to it.
+## Change the kitten
 
-The [theme format](https://github.com/yebei199/niri/blob/mewstep/ANIMATED-CURSORS.md)
-describes the clips and a minimal two-frame alternative.
-
-## Build the editable model
-
-With Blender 5.3 and its bundled Rigify add-on, run the following from
-the project root.
-
-```sh
-blender -b --factory-startup --python-exit-code 1 -P art/kit.py
-blender -b --factory-startup --python-exit-code 1 -P art/check-kit.py
-```
-
-Open `target/kit/kit.blend` to edit the mesh, bones and animation.
-[The artwork guide](art/README.md) explains how the final flat face and
-whiskers are drawn onto the poses.
+The kitten is a set of joints drawn by code. [The artwork guide](art/README.md)
+explains where each pose lives and how to rebuild the frames.
 
 ## How it works
 
-The animation clock samples motion at 120 Hz, sitting at 60 Hz and sleep
-at 30 Hz. Actual presentation depends on the output. A turn can begin at
-eight points in the stride. At rest, the kitten breathes and moves its tail.
+Moving states show 60 poses per second, sitting shows 30 and sleep 15. Every
+transition starts on the pose it leaves and ends on the pose it joins, so
+the kitten can be interrupted at any time.
 
 - [Architecture](docs/architecture/README.md) maps the pointer, artwork, playback and theme files.
-- [Artwork and animation sources](art/README.md) explain how to regenerate the atlas.
+- [Artwork and animation sources](art/README.md) explain how to regenerate the frames.
 - [Design decisions](docs/adr/README.md) explain the alternatives, costs and scope of each choice.
 - [Verified changes](docs/changelog/README.md) link the implementations to their checks.
 - [Current work](TODO.md) is empty when no tasks are active.

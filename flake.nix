@@ -17,6 +17,14 @@
     }:
     let
       inherit (nixpkgs) lib;
+      # Too large for git. A new pack goes to the release of the version that first uses it.
+      frames =
+        pkgs:
+        pkgs.fetchurl {
+          name = "kitten.frames";
+          url = "https://github.com/yebei199/mewstep/releases/download/v0.3.0/kitten.frames";
+          hash = "sha256-6KXTnIM8ScDbClkt3EHpX2SWyb4dOSVs+KEXtQmegfo=";
+        };
       each = lib.genAttrs [
         "x86_64-linux"
         "aarch64-linux"
@@ -42,33 +50,28 @@
               cargoBuildFeatures = [ ];
             };
             meta = old.meta // {
-              description = "niri with animated cursor themes";
+              description = "niri with a socket for pointer companions";
               license = lib.licenses.gpl3Plus;
             };
           });
         in
         {
           default = compositor;
-          theme = nixpkgs.legacyPackages.${system}.runCommand "mewstep-theme" { } ''
-            mkdir -p "$out/share/mewstep"
-            cp ${./theme/kitten.json} "$out/share/mewstep/kitten.json"
-            cp ${./theme/kitten.png} "$out/share/mewstep/kitten.png"
-          '';
           mewstep = nixpkgs.legacyPackages.${system}.rustPlatform.buildRustPackage {
             pname = "mewstep";
-            version = "0.2.0";
+            version = "0.3.0";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./cli.rs
+                ./src
                 ./tests
                 ./theme
                 ./Cargo.toml
                 ./Cargo.lock
               ];
             };
+            postPatch = "cp ${frames nixpkgs.legacyPackages.${system}} theme/kitten.frames";
             cargoLock.lockFile = ./Cargo.lock;
-            env.MEWSTEP_MANIFEST = "${self.packages.${system}.theme}/share/mewstep/kitten.json";
             meta.mainProgram = "mewstep";
           };
           niri = compositor;
@@ -76,7 +79,7 @@
       );
       checks = each (system: {
         inherit (self.packages.${system}) niri;
-        cursor = self.packages.${system}.mewstep;
+        kitten = self.packages.${system}.mewstep;
       });
     };
 }

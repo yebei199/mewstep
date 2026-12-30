@@ -1,6 +1,6 @@
 # Bake a rigged body and draw the face separately
 
-**Accepted and implemented · 2026-12-29**
+**Replaced by [the jointed paper kitten](paper-joints.md) on 2026-12-30.**
 
 The [early long-haired design](../../concept/unicat-sheet.webp) reads well at
 portrait size. At cursor size the paws overlap, the whiskers disappear

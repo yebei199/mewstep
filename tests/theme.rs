@@ -1,51 +1,90 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The shipped atlas holds every frame the manifest promises, none blank or clipped.
-use std::fs::File;
-use std::io::BufReader;
+//! The shipped frames are complete, whole and evenly lit from state to state.
+use std::fs;
+use std::io::Cursor;
+
+use serde_json::Value;
+
+fn number(v: &Value) -> usize {
+    v.as_u64().unwrap() as usize
+}
+
+struct Frame {
+    width: usize,
+    height: usize,
+    hotspot: (f64, f64),
+    /// Opaque pixels.
+    body: usize,
+}
+
+fn theme() -> (Value, Vec<Frame>) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/theme/");
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(format!("{dir}kitten.json")).unwrap())
+            .unwrap();
+    let pack = fs::read(format!("{dir}kitten.frames")).unwrap();
+    let index = manifest["frames"].as_array().unwrap();
+    let start = |i: usize| index.get(i).map_or(pack.len(), |f| number(&f[0]));
+    let frames = (0..index.len())
+        .map(|i| {
+            let mut decoder =
+                png::Decoder::new(Cursor::new(&pack[start(i)..start(i + 1)]));
+            decoder.set_transformations(png::Transformations::ALPHA);
+            let mut reader = decoder.read_info().unwrap();
+            let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut rgba).unwrap();
+            assert_eq!(info.color_type, png::ColorType::Rgba, "frame {i}");
+            let pixels = rgba.as_chunks::<4>().0;
+            Frame {
+                width: info.width as usize,
+                height: info.height as usize,
+                hotspot: (
+                    index[i][1].as_f64().unwrap(),
+                    index[i][2].as_f64().unwrap(),
+                ),
+                body: pixels.iter().filter(|p| p[3] > 250).count(),
+            }
+        })
+        .collect();
+    (manifest, frames)
+}
 
 #[test]
-fn atlas_matches_the_manifest_with_clear_margins() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/theme/");
-    let manifest: serde_json::Value = serde_json::from_reader(
-        File::open(format!("{dir}kitten.json")).unwrap(),
-    )
-    .unwrap();
-    let count = |v: &serde_json::Value| v.as_u64().unwrap() as usize;
-    let motion = |key: &str| count(&manifest["motion"][key]);
-    let tile = count(&manifest["tile"]);
-    let frames = count(&manifest["idle"])
-        + ["sleep", "relax", "settle", "press", "stride"]
-            .map(motion)
-            .iter()
-            .sum::<usize>()
-        + 2 * motion("angles")
-        + motion("entries") * motion("turn");
-
-    let file = File::open(format!("{dir}kitten.png")).unwrap();
-    let mut decoder = png::Decoder::new(BufReader::new(file));
-    decoder.set_transformations(png::Transformations::EXPAND);
-    let mut reader = decoder.read_info().unwrap();
-    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut rgba).unwrap();
-    assert_eq!(info.color_type, png::ColorType::Rgba);
-    let (width, height) = (info.width as usize, info.height as usize);
-    assert_eq!((width % tile, height % tile), (0, 0));
-    let columns = width / tile;
-    assert_eq!(columns * (height / tile), frames);
-
-    let mut drawn = vec![false; frames];
-    for (i, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
-        if pixel[3] == 0 {
-            continue;
-        }
-        let (x, y) = (i % width, i / width);
-        let frame = y / tile * columns + x / tile;
-        let inside = 1..tile - 1;
+fn every_frame_shows_the_kitten_and_a_ball_at_the_hotspot() {
+    let (manifest, frames) = theme();
+    let pixels = manifest["size"].as_f64().unwrap()
+        * manifest["density"].as_f64().unwrap();
+    let ball = pixels * 0.14;
+    // The body is narrowest halfway through a turn.
+    for (i, f) in frames.iter().enumerate() {
+        let (x, y) = f.hotspot;
+        let (w, h) = (f.width as f64, f.height as f64);
         assert!(
-            inside.contains(&(x % tile)) && inside.contains(&(y % tile)),
-            "clipped frame {frame}"
+            x >= ball && y >= ball && x + ball <= w && y + ball <= h,
+            "frame {i} cuts the ball"
         );
-        drawn[frame] = true;
+        assert!(f.body as f64 > pixels * pixels * 0.25, "frame {i} is thin");
     }
-    assert_eq!(drawn.iter().position(|d| !d), None, "blank frame");
+}
+
+#[test]
+fn every_state_can_be_left_and_reached() {
+    let (manifest, frames) = theme();
+    let states = manifest["states"].as_object().unwrap();
+    let mut reached = vec![manifest["start"].as_str().unwrap()];
+    let mut i = 0;
+    while let Some(name) = reached.get(i).copied() {
+        i += 1;
+        let state = &states[name];
+        let rules = state["on"].as_array().into_iter().flatten();
+        for next in rules.chain([&state["then"]]) {
+            let go = next["go"].as_str().unwrap();
+            if !reached.contains(&go) {
+                reached.push(go);
+            }
+        }
+        let end = number(&state["first"]) + number(&state["count"]);
+        assert!(end <= frames.len(), "{name}");
+    }
+    assert_eq!(reached.len(), states.len());
 }

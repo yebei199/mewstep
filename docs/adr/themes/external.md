@@ -1,6 +1,7 @@
 # Load replaceable themes from data files
 
-**Accepted and implemented · 2026-12-29. Only implementation since 0.2.0.**
+**Replaced by [a program outside the compositor](../pointer/companion.md) on
+2026-12-30.**
 
 Version 0.1.0 embedded the kitten in the compositor. It could
 switch to ordinary pointers and change size while running, but replacing

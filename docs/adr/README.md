@@ -7,6 +7,9 @@ behavior and the [change log](../changelog/README.md) for verification.
 | Area | Decision | Status |
 | --- | --- | --- |
 | Pointer | [Let niri draw the cursor at the original hotspot](pointer/compositor.md) | Implemented |
-| Artwork | [Bake a rigged body and draw the face separately](artwork/baked-poses.md) | Implemented |
+| Pointer | [Run the kitten outside the compositor](pointer/companion.md) | Implemented |
+| Artwork | [Draw a jointed paper kitten in code](artwork/paper-joints.md) | Implemented |
+| Artwork | [Bake a rigged body and draw the face separately](artwork/baked-poses.md) | Replaced in 0.3.0 |
 | Playback | [Sample motion on an absolute clock](playback/clock.md) | Implemented |
-| Themes | [Load replaceable themes from data files](themes/external.md) | Implemented. The embedded player was removed in 0.2.0. |
+| Themes | [Load replaceable themes from data files](themes/external.md) | Replaced in 0.3.0 |
+| Themes | [Describe behavior as a state graph next to the artwork](themes/state-graph.md) | Implemented |
