@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>动作总表</title>
+<style>
+  body { margin: 0; background: #8a8a92; }
+  canvas { display: block; }
+</style>
+<canvas id="c"></canvas>
+<script type="module">
+  // 开发用：每个动作按时间抽 6 帧，?act=名字 只看一个，?px=1 按真实 72px 出图。
+  import { ACTS } from './acts.js';
+  import { draw } from './puppet.js';
+  const q = new URLSearchParams(location.search);
+  const names = q.get('act')?.split(',') ?? [...Object.keys(ACTS), 'turn'];
+  const k = q.get('px') ? 1 : 2;
+  const W = 112, H = 96, N = 6;
+  const cols = q.get('act') ? 1 : 2;
+  const canvas = document.getElementById('c');
+  canvas.width = W * N * cols * k;
+  canvas.height = Math.ceil(names.length / cols) * H * k;
+  const c = canvas.getContext('2d');
+  c.scale(k, k);
+  names.forEach((name, row) => {
+    for (let i = 0; i < N; i++) {
+      const turning = name === 'turn';
+      const act = ACTS[turning ? 'sit' : name];
+      const t = ((act.len ?? 1.2) * (i + 0.5)) / N;
+      const pose = act.f(t, { phase: i / N, speed: q.get('speed') ? +q.get('speed') : name === 'tow' ? 100 : 900, roll: i, zeal: 1 });
+      c.save();
+      c.translate(((row % cols) * N + i) * W + 74, Math.floor(row / cols) * H + 56);
+      draw(c, pose, turning ? 1 - (2 * i) / (N - 1) : (pose.orbit ?? 1));
+      c.restore();
+    }
+    c.fillStyle = '#fff';
+    c.font = '7px sans-serif';
+    c.fillText(name, (row % cols) * N * W + 3, Math.floor(row / cols) * H + 8);
+  });
+  document.title = 'ready';
+</script>
