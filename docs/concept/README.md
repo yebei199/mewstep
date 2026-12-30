@@ -54,3 +54,14 @@ generated with OpenAI's image model from the earlier kitten. They set the
 proportions, the cream gaps and the white border. The joints in
 [art/paper](../../art/README.md#the-paper-kitten) were measured on them. No pixel of
 either sheet is part of the theme.
+
+## The needle
+
+![Eight scenes with a knitting needle as the pointer and a thread that leads to a small ball](needle.webp)
+
+Drawn by an image model as targets for the pointer that ships since 0.4.0.
+The bottom row checks whether the point is still easy to find at cursor size.
+
+![Six knitted things hanging from the needle, among them a small scarf with a cream stripe](scarf.webp)
+
+The scarf at B was built.

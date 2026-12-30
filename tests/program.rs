@@ -27,11 +27,16 @@ impl Session {
     }
     /// Run to the end against a niri that shows one picture and then says `last`.
     fn meet(&self, args: &[&str], last: &str) -> Output {
-        let socket = self.0.join("niri.companion.sock");
+        let socket = self.0.join("niri.companion");
         let niri = UnixListener::bind(&socket).unwrap();
         let kitten = self.mewstep(args).spawn().unwrap();
         let mut stream = BufReader::new(niri.accept().unwrap().0);
-        writeln!(stream.get_mut(), r#"{{"look": {{"visible": true}}}}"#)
+        stream
+            .get_mut()
+            .write_all(
+                b"{\"look\": {\"visible\": true}}\n\
+                  {\"motion\": {\"x\": 9, \"y\": 9}}\n",
+            )
             .unwrap();
         let mut header = String::new();
         stream.read_line(&mut header).unwrap();

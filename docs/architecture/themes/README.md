@@ -14,6 +14,7 @@ a second. The hotspot is 12 pixels from the left and top of each image.
 ```json
 {
   "version": 2, "fps": 2, "size": 24, "density": 1, "start": "blink",
+  "needle": {"first": 0, "swing": 0, "knots": [[0, 0]]},
   "states": {"blink": {"first": 0, "count": 2, "then": {"go": "blink"}}},
   "frames": [[0, 12, 12], [812, 12, 12]]
 }
@@ -24,6 +25,8 @@ a second. The hotspot is 12 pixels from the left and top of each image.
 | `fps` | Ticks per second |
 | `size` | The nominal height on screen. A chosen size scales the artwork by its ratio to this number |
 | `density` | Image pixels per logical pixel at that size. Two keeps edges sharp when enlarged |
+| `needle` | The images that mark the exact place of the pointer, one per knot from `first` on. The others follow it, with their hotspot at the ball |
+| `swing`, `knots` | How far the end of the scarf is from the middle in the outer two of these images, and where the thread is tied in each, seen from the hotspot. One image and no swing make a stiff pointer |
 | `frames` | For each image, its byte offset and its hotspot in image pixels |
 
 Images can have different sizes, up to 1024 pixels a side. Trim them: the
@@ -39,9 +42,9 @@ interrupts the state at once.
 
 | Condition | Holds when |
 | --- | --- |
-| `move` with `travel` | The pointer is moving and has covered that many pixels without a pause |
-| `still` with `ms` | It has not moved for that long |
-| `back` | It heads away from the side the artwork faces |
+| `move` with `travel` | The ball is rolling and has covered that many pixels without a pause. With `about`, only if it rolls away from the side the artwork faces |
+| `still` with `ms` | The ball has not moved for that long |
+| `back` | The ball rolls away from that side |
 | `press` | A button went down during the last 0.7 s and nothing has answered it |
 | `scroll` | The same for the wheel or a touchpad |
 | `keen` | Scrolling has continued for about seven notches in quick succession |
@@ -57,7 +60,9 @@ the stride where it left it.
 
 Artwork faces right and is mirrored to face left. A state with `flip` changes
 the side when it ends. States with `lean` tilt around the hotspot, up to 24°,
-while the pointer moves up or down.
+while the ball rolls up or down. A loop with `lean` also speeds up and slows
+down with the ball, by a third at most. All distances count at the size in
+the manifest.
 
 A new condition is a few lines in [playback.rs](../../../src/playback.rs) and needs
 no new niri: the protocol already reports every kind of pointer input.

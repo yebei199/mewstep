@@ -1,14 +1,16 @@
 # Mewstep
 
 A small tuxedo kitten for [niri](https://github.com/niri-wm/niri), cut out of
-paper. Move the pointer and it chases its ball of yarn. Scroll and it hugs
-the ball, keep scrolling and it rolls over to juggle. Click to make it slap
-the ball, or leave it alone for a nap.
+paper. The pointer is a knitting needle, and its point is where you click. A
+little scarf swings on it, and a thread leads from there to a ball of yarn.
+Pull the ball away and the kitten chases it. Scroll and it hugs the ball, keep scrolling and it rolls over to juggle.
+Click to make it slap the ball, or leave it alone for a nap.
 
-![The kitten runs, turns, hugs the ball, juggles it on its back and falls asleep](docs/preview.webp)
+![The kitten chases a ball of yarn tied to a scarf on a knitting needle, runs in circles, hugs the ball, juggles it and falls asleep](docs/preview.webp)
 
-The center of the ball is the hotspot. The kitten is 96 px tall when it sits.
-The kitten is a small program of its own. It uses no browser and reads no
+The thread has some slack, so the kitten sits still while you aim. It rests to
+the lower right of the point and leaves the target visible. It is 64 px tall
+and a small program of its own. It uses no browser and reads no
 input devices.
 
 See [the early long-haired Unicat design](docs/README.md) and
@@ -33,7 +35,7 @@ kitten. Without Nix, follow [niri's build instructions](https://github.com/niri-
 in a checkout of the fork. Then build the kitten here, with its frames from the release:
 
 ```sh
-curl -L -o theme/kitten.frames https://github.com/yebei199/mewstep/releases/download/v0.3.0/kitten.frames
+curl -L -o theme/kitten.frames https://github.com/yebei199/mewstep/releases/download/v0.4.0/kitten.frames
 cargo build --release --locked
 ```
 
@@ -61,8 +63,8 @@ If the kitten crashes, the ordinary pointer returns within two seconds.
 | `mewstep run` | Draw the pointer of the running session |
 | `mewstep run /path/to/theme.json` | The same with other artwork |
 | `mewstep system` | Show ordinary pointers |
-| `mewstep cat` | Show the kitten at its own size, 96 px |
-| `mewstep 128` | Show it at another size, up to 512 |
+| `mewstep cat` | Show the kitten at its own size, 64 px |
+| `mewstep 48` | Show it at another size, up to 512 |
 
 The last three are remembered in `$XDG_STATE_HOME/mewstep/size` and reach the
 running kitten within a second.
@@ -74,7 +76,7 @@ explains where each pose lives and how to rebuild the frames.
 
 ## How it works
 
-Moving states show 60 poses per second, sitting shows 30 and sleep 15. Every
+Moving states have 120 poses per second, sitting has 30 and sleep 15. Every
 transition starts on the pose it leaves and ends on the pose it joins, so
 the kitten can be interrupted at any time.
 

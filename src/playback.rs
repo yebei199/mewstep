@@ -4,18 +4,24 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::graph::{Graph, When};
+use crate::theme::Pose;
 
 const SECOND: usize = 1_000_000_000;
 /// Moves further apart than this start a new burst of travel.
 const BURST: f64 = 0.15;
 /// How long a click or a scroll waits for a state that can answer it.
 const LATCH: f64 = 0.7;
-/// Smoothing of the pointer velocity and of the tilt, in seconds.
+/// Smoothing of the ball's velocity and of the tilt, in seconds.
 const VELOCITY: f64 = 0.04;
-const TILT: f64 = 0.09;
+const TILT: f64 = 0.12;
 /// The steepest tilt, in radians. Horizontal speed below `LEVEL` px/s counts as `LEVEL`.
 const STEEP: f64 = 0.42;
-const LEVEL: f64 = 60.;
+const LEVEL: f64 = 130.;
+/// The ball has to roll back this far before a runner turns.
+const RETURN: f64 = 24.;
+/// The gallop as drawn fits this speed in px/s. It slows down and speeds up within limits.
+const CRUISE: f64 = 380.;
+const PACE: (f64, f64) = (0.75, 1.35);
 /// Scrolling adds this much excitement per notch, up to a maximum, and loses it every second.
 const NOTCH: f64 = 0.4;
 const THRILL: f64 = 3.2;
@@ -26,6 +32,7 @@ pub const HORIZON: usize = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {
+    /// The ball rolled this far.
     Move(f64, f64),
     Press,
     /// Wheel notches. Touchpads send fractions.
@@ -56,6 +63,8 @@ pub struct Player {
     scroll: Option<usize>,
     excitement: f64,
     tilt: f64,
+    /// Frames a runner is ahead of the clock, less than one.
+    ahead: f64,
 }
 
 impl Player {
@@ -80,6 +89,7 @@ impl Player {
             scroll: None,
             excitement: 0.,
             tilt: 0.,
+            ahead: 0.,
         }
     }
 
@@ -96,6 +106,27 @@ impl Player {
                 (tick / hz) as u64,
                 (tick % hz * SECOND).div_ceil(hz) as u32,
             )
+    }
+
+    /// The user is there, even if the ball has not moved.
+    pub fn touch(&mut self, now: Instant) {
+        self.advance(self.at(now));
+        self.any = self.tick;
+    }
+
+    /// The ball is about to roll. A resting kitten sets off to the right side at once.
+    pub fn set_off(&mut self, left: bool, now: Instant) {
+        self.advance(self.at(now));
+        let on = &self.graph.states[self.state].on;
+        if on.iter().all(|rule| rule.when != When::Back) {
+            self.target_left = left;
+            self.opposite = 0.;
+        }
+    }
+
+    pub fn faces_left(&mut self, now: Instant) -> bool {
+        self.advance(self.at(now));
+        self.left
     }
 
     pub fn react(&mut self, input: Input, now: Instant) {
@@ -122,15 +153,15 @@ impl Player {
                 }
                 self.moved_at = Some(now);
                 self.moved = Some(tick);
-                // A jittering pointer must not reverse the gait.
+                // A jittering ball must not reverse the gait.
                 if dx != 0. && (dx < 0.) != self.target_left {
                     self.opposite += dx.abs();
-                    if self.opposite >= 3. {
+                    if self.opposite >= RETURN {
                         self.target_left = dx < 0.;
                         self.opposite = 0.;
                     }
-                } else if dx != 0. {
-                    self.opposite = 0.;
+                } else {
+                    self.opposite = (self.opposite - dx.abs()).max(0.);
                 }
             }
             Input::Press => self.press = Some(tick),
@@ -154,8 +185,10 @@ impl Player {
 
     fn holds(&self, when: When) -> bool {
         match when {
-            When::Move { travel } => {
-                self.since(self.moved) <= BURST && self.travel >= travel
+            When::Move { travel, about } => {
+                self.since(self.moved) <= BURST
+                    && self.travel >= travel
+                    && (!about || self.left != self.target_left)
             }
             When::Still { ms } => {
                 self.since(self.moved) * 1000. >= f64::from(ms)
@@ -193,6 +226,13 @@ impl Player {
         self.excitement = (self.excitement - FADE / hz).max(0.);
         let graph = Arc::clone(&self.graph);
         let state = &graph.states[self.state];
+        if state.lean && state.loops() {
+            let [x, y] = self.velocity;
+            let pace = (x.hypot(y) / CRUISE).clamp(PACE.0, PACE.1);
+            self.ahead += pace - 1.;
+            self.start -= self.ahead.trunc() as isize;
+            self.ahead = self.ahead.fract();
+        }
         let local = self.local();
         if let Some(rule) = state.on.iter().find(|rule| self.holds(rule.when)) {
             match rule.when {
@@ -256,9 +296,14 @@ impl Player {
             hold - (p.tick as isize - p.start) as usize % hold
         };
         Sample {
-            frame: state.first + p.entry * state.count + local % state.count,
-            mirror: p.left,
-            tilt: p.tilt,
+            pose: Pose {
+                frame: state.first
+                    + p.entry * state.count
+                    + local % state.count,
+                mirror: p.left,
+                tilt: p.tilt,
+                ..Pose::default()
+            },
             deadline: p.deadline(p.tick + next),
         }
     }
@@ -272,10 +317,7 @@ impl Player {
 }
 
 pub struct Sample {
-    pub frame: usize,
-    pub mirror: bool,
-    /// Clockwise on screen for a sprite that faces right.
-    pub tilt: f64,
+    pub pose: Pose,
     /// When the next pose is due.
     pub deadline: Instant,
 }

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A paper kitten that chases the pointer. niri reports what the pointer does and shows the
 //! pictures this program sends back.
+mod chase;
 mod companion;
 mod graph;
+mod needle;
 mod playback;
 mod settings;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod thread;
+mod trail;
 
 use std::io;
 use std::os::unix::net::UnixStream;

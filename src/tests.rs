@@ -7,8 +7,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::chase::Chase;
 use crate::graph::{Manifest, When};
-use crate::playback::{Input, Player, Sample};
+use crate::playback::{Input, Player};
+use crate::theme::Pose;
+use crate::trail::Trail;
 
 fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -30,7 +33,7 @@ const BLUE: [u8; 4] = [0, 0, 255, 255];
 /// One image, red on the left and blue on the right, with the hotspot in the middle.
 fn pair(density: f64) -> (Value, Vec<Vec<u8>>) {
     let manifest = json!({
-        "version": 2, "fps": 10, "size": 8, "density": density, "start": "a",
+        "version": 2, "fps": 10, "size": 8, "density": density, "start": "a", "needle": {"first": 0, "swing": 0, "knots": [[0, 0]]},
         "states": {"a": {"first": 0, "count": 1, "then": {"go": "a"}}},
         "frames": [[0, 4, 4]],
     });
@@ -43,13 +46,13 @@ fn pair(density: f64) -> (Value, Vec<Vec<u8>>) {
 /// The drawn pixel at this offset from the hotspot.
 fn pixel(
     theme: &mut Theme,
-    size: u32,
+    zoom: f64,
     scale: i32,
-    sample: &Sample,
+    pose: &Pose,
     x: f64,
     y: f64,
 ) -> [u8; 4] {
-    let p = theme.draw(sample, size, scale).unwrap();
+    let p = theme.draw(pose, zoom, scale).unwrap();
     let at = |v: f64, corner: i32| {
         ((v - f64::from(corner)) * f64::from(scale)).floor() as i32
     };
@@ -61,41 +64,69 @@ fn pixel(
     p.pixels[i..i + 4].try_into().unwrap()
 }
 
-fn sample(mirror: bool, tilt: f64) -> Sample {
-    let (manifest, images) = pair(1.);
-    let theme = theme(manifest, &images).unwrap();
-    let now = Instant::now();
-    let mut sample = Player::new(theme.graph.clone(), now).sample(now);
-    sample.mirror = mirror;
-    sample.tilt = tilt;
-    sample
+fn pose(mirror: bool, tilt: f64) -> Pose {
+    Pose {
+        mirror,
+        tilt,
+        ..Pose::default()
+    }
 }
 
 #[test]
 fn sprites_mirror_scale_and_tilt_around_the_hotspot() {
-    for (size, scale) in [(8, 1), (8, 2), (4, 1), (16, 1), (24, 3)] {
+    for (zoom, scale) in [(1., 1), (1., 2), (0.5, 1), (2., 1), (3., 3)] {
         let (manifest, images) = pair(1.);
         let mut theme = theme(manifest, &images).unwrap();
-        let near = f64::from(size) / 4.;
-        let mut look = |sample: &Sample, x, y| {
-            pixel(&mut theme, size, scale, sample, x, y)
-        };
-        let plain = sample(false, 0.);
+        let near = zoom * 2.;
+        let mut look =
+            |pose: &Pose, x, y| pixel(&mut theme, zoom, scale, pose, x, y);
+        let plain = pose(false, 0.);
         assert_eq!(look(&plain, -near, 0.), RED);
         assert_eq!(look(&plain, near, 0.), BLUE);
-        assert_eq!(look(&plain, f64::from(size) * 0.5 + 0.5, 0.), [0; 4]);
-        let mirrored = sample(true, 0.);
+        assert_eq!(look(&plain, zoom * 4. + 0.5, 0.), [0; 4]);
+        let mirrored = pose(true, 0.);
         assert_eq!(look(&mirrored, -near, 0.), BLUE);
         assert_eq!(look(&mirrored, near, 0.), RED);
         // Tilting a sprite that faces right by a quarter turn points it down, and its mirror
         // image points down as well.
         for mirror in [false, true] {
-            let down = sample(mirror, std::f64::consts::FRAC_PI_2);
+            let down = pose(mirror, std::f64::consts::FRAC_PI_2);
             assert_eq!(look(&down, 0., near), BLUE);
             assert_eq!(look(&down, 0., -near), RED);
         }
+        let moved = Pose {
+            shift: [0.5, 0.],
+            ..plain
+        };
+        assert_eq!(look(&moved, near, 0.), BLUE);
+        assert_eq!(look(&moved, 0.5 - near, 0.), RED);
         // Nothing of the earlier poses is left behind.
         assert_eq!(look(&plain, -near, 0.), RED);
+    }
+}
+
+#[test]
+fn pictures_are_laid_over_each_other() {
+    let (manifest, images) = pair(1.);
+    let mut theme = theme(manifest, &images).unwrap();
+    for scale in [1, 2] {
+        let mut part = |at| {
+            let p = theme.draw(&Pose::default(), 1., scale).unwrap();
+            p.at(at)
+        };
+        // Each is 8 wide, red up to its hotspot and blue after it.
+        let both = part([10, 5]).under(&part([13, 0]), scale);
+        assert_eq!((both.x, both.y), (6, -4));
+        assert_eq!((both.width, both.height), (11 * scale, 13 * scale));
+        let pixel = |x: i32, y: i32| -> [u8; 4] {
+            let i = ((y + 4) * scale * both.width + (x - 6) * scale) as usize;
+            both.pixels[i * 4..i * 4 + 4].try_into().unwrap()
+        };
+        assert_eq!(pixel(7, 2), RED);
+        assert_eq!(pixel(11, 2), RED);
+        assert_eq!(pixel(11, 6), BLUE);
+        assert_eq!(pixel(16, 2), BLUE);
+        assert_eq!(pixel(7, -2), [0; 4]);
     }
 }
 
@@ -103,7 +134,7 @@ fn sprites_mirror_scale_and_tilt_around_the_hotspot() {
 fn stored_density_does_not_change_the_size_on_screen() {
     let (manifest, images) = pair(2.);
     let mut theme = theme(manifest, &images).unwrap();
-    let p = theme.draw(&sample(false, 0.), 8, 1).unwrap();
+    let p = theme.draw(&pose(false, 0.), 1., 1).unwrap();
     assert_eq!((p.width, p.height, p.x, p.y), (4, 4, -2, -2));
 }
 
@@ -117,6 +148,9 @@ fn broken_themes_are_rejected() {
         ("/size", json!(0)),
         ("/density", json!(0)),
         ("/start", json!("b")),
+        ("/needle/first", json!(1)),
+        ("/needle/knots", json!([])),
+        ("/needle/swing", json!(1000)),
         ("/states/a/count", json!(0)),
         ("/states/a/count", json!(2)),
         ("/states/a/first", json!(u64::MAX)),
@@ -161,7 +195,7 @@ fn broken_themes_are_rejected() {
 /// Ten ticks per second. `walk` has two copies, one for each half of `rest`.
 fn walker() -> (Player, Instant) {
     let manifest = json!({
-        "version": 2, "fps": 10, "size": 8, "density": 1, "start": "rest",
+        "version": 2, "fps": 10, "size": 8, "density": 1, "start": "rest", "needle": {"first": 0, "swing": 0, "knots": [[0, 0]]},
         "states": {
             "rest": {"first": 0, "count": 4, "hold": 5, "then": {"go": "rest"}, "on": [
                 {"if": "move", "travel": 5, "go": "walk", "entries": 2},
@@ -207,7 +241,7 @@ fn a_rule_enters_the_copy_nearest_to_the_visible_pose() {
     for (ms, first) in [(100, 4), (900, 7), (1300, 7), (1900, 4)] {
         let (mut p, epoch) = walker();
         travel(&mut p, epoch, ms, ms + 60, -2., 0.);
-        assert_eq!(p.sample(epoch + MS * (ms + 100)).frame, first, "{ms}");
+        assert_eq!(p.sample(epoch + MS * (ms + 100)).pose.frame, first, "{ms}");
     }
 }
 
@@ -228,9 +262,9 @@ fn a_clip_hands_over_to_the_frame_that_matches_its_copy() {
                 0.,
             );
             let now = epoch + MS * (from + 100 * (i + 1) + 90);
-            assert_eq!(p.sample(now).frame, first + i as usize);
+            assert_eq!(p.sample(now).pose.frame, first + i as usize);
         }
-        assert_eq!(p.sample(epoch + MS * (from + 400)).frame, then);
+        assert_eq!(p.sample(epoch + MS * (from + 400)).pose.frame, then);
     }
 }
 
@@ -241,14 +275,14 @@ fn a_nudge_does_not_start_a_run_and_jitter_does_not_turn_it() {
     p.react(Input::Move(-4., 0.), epoch + MS * 1000);
     assert_eq!(p.state(epoch + MS * 1200), "rest");
     travel(&mut p, epoch, 2000, 3000, -2., 0.);
-    p.react(Input::Move(2., 0.), epoch + MS * 3000);
-    p.react(Input::Move(-1., 0.), epoch + MS * 3010);
-    p.react(Input::Move(2., 0.), epoch + MS * 3020);
+    p.react(Input::Move(20., 0.), epoch + MS * 3000);
+    p.react(Input::Move(-8., 0.), epoch + MS * 3010);
+    p.react(Input::Move(8., 0.), epoch + MS * 3020);
     assert_eq!(p.state(epoch + MS * 3100), "run");
-    p.react(Input::Move(2., 0.), epoch + MS * 3110);
-    let turning = p.sample(epoch + MS * 3200);
+    p.react(Input::Move(8., 0.), epoch + MS * 3110);
+    let turning = p.sample(epoch + MS * 3200).pose;
     assert_eq!((turning.frame, turning.mirror), (16, true));
-    let turned = p.sample(epoch + MS * 3400);
+    let turned = p.sample(epoch + MS * 3400).pose;
     assert_eq!((turned.frame, turned.mirror), (10, false));
 }
 
@@ -287,11 +321,11 @@ fn only_sustained_scrolling_counts_as_keen() {
 fn tilt_follows_the_pointer_and_levels_out_at_rest() {
     let (mut p, epoch) = walker();
     travel(&mut p, epoch, 0, 1000, -4., 4.);
-    let tilt = p.sample(epoch + MS * 1000).tilt;
+    let tilt = p.sample(epoch + MS * 1000).pose.tilt;
     assert!((0.3..=0.42).contains(&tilt), "{tilt}");
     travel(&mut p, epoch, 1000, 2000, -4., -4.);
-    assert!(p.sample(epoch + MS * 2000).tilt < -0.3);
-    assert_eq!(p.sample(epoch + MS * 4000).tilt, 0.);
+    assert!(p.sample(epoch + MS * 2000).pose.tilt < -0.3);
+    assert_eq!(p.sample(epoch + MS * 4000).pose.tilt, 0.);
 }
 
 #[test]
@@ -308,7 +342,7 @@ fn the_same_motion_looks_the_same_at_every_event_rate() {
                 );
             }
             if ms % 100 == 0 {
-                let s = p.sample(epoch + MS * ms);
+                let s = p.sample(epoch + MS * ms).pose;
                 seen.push((s.frame, s.mirror));
             }
         }
@@ -331,7 +365,7 @@ fn a_long_absence_ends_where_waiting_would() {
     travel(&mut p, epoch, 0, 1000, -2., 0.);
     let day = MS * 86_400_000;
     let (jumped, began) = (p.sample(epoch + day), Instant::now());
-    assert_eq!(jumped.frame, 22);
+    assert_eq!(jumped.pose.frame, 22);
     p.react(Input::Move(-1., 0.), epoch + day);
     assert_eq!(p.state(epoch + day + MS * 100), "walk");
     assert!(began.elapsed() < Duration::from_secs(1));
@@ -345,8 +379,8 @@ fn the_next_pose_is_announced_exactly_when_it_appears() {
         let shown = p.sample(now);
         // `rest` holds a frame for 500 ms.
         assert_eq!(shown.deadline, epoch + MS * ((ms / 500 + 1) * 500));
-        assert_eq!(p.sample(shown.deadline - MS).frame, shown.frame);
-        assert_ne!(p.sample(shown.deadline).frame, shown.frame);
+        assert_eq!(p.sample(shown.deadline - MS).pose, shown.pose);
+        assert_ne!(p.sample(shown.deadline).pose, shown.pose);
     }
 }
 
@@ -370,7 +404,7 @@ fn the_shipped_kitten_answers_every_input() {
     assert_eq!(p.state(epoch + MS * 100), "sit");
     travel(&mut p, epoch, 1000, 2000, 8., 0.);
     assert_eq!(p.state(epoch + MS * 2000), "run");
-    assert!(!p.sample(epoch + MS * 2000).mirror);
+    assert!(!p.sample(epoch + MS * 2000).pose.mirror);
     assert_eq!(p.state(epoch + MS * 4000), "sit");
     p.react(Input::Press, epoch + MS * 4000);
     assert_eq!(p.state(epoch + MS * 4300), "pat");
@@ -386,6 +420,223 @@ fn the_shipped_kitten_answers_every_input() {
     assert_eq!(p.state(epoch + MS * 20_000), "sleep");
     travel(&mut p, epoch, 20_000, 21_000, 0., -8.);
     assert_eq!(p.state(epoch + MS * 21_000), "run");
+}
+
+/// The shipped kitten next to a pointer that has rested long enough for it to sit.
+fn resting() -> (Chase, Instant) {
+    let theme = Theme::builtin().unwrap();
+    let epoch = Instant::now();
+    let player = Player::new(theme.graph, epoch);
+    let mut chase = Chase::new(player, theme.needle, 1., [500., 500.], epoch);
+    chase.sample(epoch + MS * 2000);
+    assert!(!chase.moves());
+    (chase, epoch + MS * 2000)
+}
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+#[test]
+fn aiming_does_not_disturb_the_kitten() {
+    let (mut chase, epoch) = resting();
+    let ball = chase.ball();
+    for ms in (0..5000).step_by(8) {
+        let a = f64::from(ms) / 70.;
+        let to = [500. + 14. * a.sin(), 500. + 9. * (a * 1.7).cos()];
+        chase.point(to, epoch + MS * ms);
+    }
+    assert_eq!(chase.ball(), ball);
+    assert_eq!(chase.state(epoch + MS * 5000), "sit");
+    // Somebody who aims for this long is there, so the kitten does not fall asleep yet.
+    assert_eq!(chase.state(epoch + MS * 14_000), "sit");
+    assert!(!chase.moves());
+    assert_eq!(chase.state(epoch + MS * 17_000), "sleep");
+}
+
+#[test]
+fn the_ball_stays_on_its_thread_and_comes_to_rest_beside_the_target() {
+    for (x, y, left) in
+        [(3000., 0., false), (-3000., 0., true), (0., -2000., true)]
+    {
+        let (mut chase, epoch) = resting();
+        for ms in 0..500 {
+            let k = f64::from(ms) / 500.;
+            let tip = [500. + x * k, 500. + y * k];
+            chase.point(tip, epoch + MS * ms);
+            // The longest thread and the way from the point to the ball's place.
+            let far = distance(chase.ball(), tip);
+            assert!(far < 92. + 108. + 7., "{ms}: {far}");
+        }
+        assert_eq!(chase.state(epoch + MS * 480), "run");
+        let end = chase.sample(epoch + MS * 4000);
+        assert_eq!(end.pose.mirror, left);
+        assert_eq!(chase.state(epoch + MS * 4000), "sit");
+        assert!(!chase.moves());
+        // To the lower right, with room for the kitten between needle and ball.
+        let [bx, by] = chase.ball();
+        let (dx, dy) = (bx - 500. - x, by - 500. - y);
+        let place = if left { 38. } else { 92. };
+        assert!((dx - place).abs() < 27. && (dy - 56.).abs() < 27.);
+    }
+}
+
+#[test]
+fn a_kitten_that_sets_off_the_other_way_turns_at_once() {
+    let (mut chase, epoch) = resting();
+    for ms in 0..300 {
+        chase.point([500. + f64::from(ms), 500.], epoch + MS * ms);
+    }
+    assert_eq!(chase.state(epoch + MS * 300), "sit-about");
+    let ended = chase.sample(epoch + MS * 600);
+    assert!(!ended.pose.mirror);
+}
+
+#[test]
+fn small_circles_leave_the_kitten_inside() {
+    let (mut chase, epoch) = resting();
+    let mut inside = 0f64;
+    for ms in 0..4000 {
+        let a = f64::from(ms) / 1000. * 2. * std::f64::consts::TAU;
+        let tip = [500. + 90. * a.cos(), 500. + 90. * a.sin()];
+        chase.point(tip, epoch + MS * ms);
+        if ms > 2000 {
+            let [x, y] = chase.ball();
+            inside = inside.max(distance([x, y], [550., 556.]));
+        }
+    }
+    assert!(inside < 80., "{inside}");
+}
+
+#[test]
+fn the_chase_does_not_depend_on_who_looks_when() {
+    let run = |every: u32| {
+        let (mut chase, epoch) = resting();
+        for ms in 0..3000 {
+            if ms % 8 == 0 && ms < 1000 {
+                let x = 500. + f64::from(ms);
+                chase.point([x, 500.], epoch + MS * ms);
+            }
+            if ms % every == 0 {
+                chase.sample(epoch + MS * ms);
+            }
+        }
+        let pose = chase.sample(epoch + MS * 3000).pose;
+        (chase.ball(), chase.yarn([0., 0.]), pose)
+    };
+    let reference = run(1);
+    for every in [3, 10, 17, 1000] {
+        assert_eq!(run(every), reference, "{every}");
+    }
+}
+
+#[test]
+fn the_yarn_reaches_ahead_to_the_needle_but_stays_on_the_ball() {
+    let (chase, _) = resting();
+    let now = chase.yarn([0., 0.]);
+    let ahead = chase.yarn([30., -10.]);
+    assert!(distance(ahead[0], [now[0][0] + 30., now[0][1] - 10.]) < 1e-9);
+    assert_eq!(ahead.last(), Some(&chase.ball()));
+    let shift = |i: usize| distance(now[i], ahead[i]);
+    assert!((1..now.len()).all(|i| shift(i) < shift(i - 1)));
+}
+
+#[test]
+fn the_way_ahead_does_not_depend_on_how_motions_arrive() {
+    let epoch = Instant::now();
+    // Milliseconds between two motions, and how many of them arrive together.
+    for (every, bunch) in [(1, 1), (8, 1), (2, 8), (1, 16), (16, 1)] {
+        let mut trail = Trail::default();
+        for i in 0..200 / every {
+            let ms = i * every;
+            let heard = epoch + MS * (ms / (every * bunch) * every * bunch);
+            trail.add(heard, [f64::from(ms), 7.]);
+        }
+        let [x, y] = trail.ahead(epoch + MS * 201, MS * 10);
+        assert!((x - 10.).abs() < 5. && y == 0., "{every} {bunch}: {x}");
+        assert_eq!(trail.ahead(epoch + MS * 300, MS * 10), [0., 0.]);
+        // A new motion after a rest says nothing about the speed yet.
+        trail.add(epoch + MS * 400, [900., 7.]);
+        assert_eq!(trail.ahead(epoch + MS * 400, MS * 10), [0., 0.]);
+    }
+}
+
+/// The scarf swings back against the motion, then forth when the pointer stops, then hangs still.
+#[test]
+fn the_scarf_swings_but_the_point_and_the_thread_stay() {
+    let mut theme = Theme::builtin().unwrap();
+    let (mut chase, epoch) = resting();
+    let middle = chase.needle();
+    let mut seen = vec![middle];
+    for ms in 0..2500 {
+        let x = 500. + 1.5 * f64::from(ms.min(300));
+        chase.point([x, 500.], epoch + MS * ms);
+        let frame = chase.needle();
+        if seen.last() != Some(&frame) {
+            seen.push(frame);
+        }
+    }
+    let start = seen.iter().position(|f| *f != middle).unwrap();
+    assert!(seen[start] < middle, "{seen:?}");
+    let (left, right) = (seen.iter().min(), seen.iter().max());
+    assert!(*left.unwrap() + 15 < middle && middle + 15 < *right.unwrap());
+    assert_eq!(chase.needle(), middle);
+    assert!(!chase.moves());
+
+    for swing in [-20., -9., -4., 0., 3., 9., 20.] {
+        let frame = theme.needle.frame(swing);
+        let pose = Pose {
+            frame,
+            ..Pose::default()
+        };
+        let still = Pose {
+            frame: middle,
+            ..Pose::default()
+        };
+        for at in [0.5, 1.5, 3.5, 6.5, 9.5] {
+            assert_eq!(
+                pixel(&mut theme, 1., 1, &pose, at, at),
+                pixel(&mut theme, 1., 1, &still, at, at)
+            );
+        }
+        let [x, y] = theme.needle.knot(swing);
+        assert_eq!(pixel(&mut theme, 1., 2, &pose, x, y)[3], 255, "{swing}");
+    }
+}
+
+#[test]
+fn aiming_hardly_moves_the_scarf() {
+    let (mut chase, epoch) = resting();
+    let middle = chase.needle() as i32;
+    for ms in (0..3000).step_by(8) {
+        let x = 500. + 3. * (f64::from(ms) / 120.).sin();
+        chase.point([x, 500.], epoch + MS * ms);
+        // Four pictures are one pixel at the end of the scarf.
+        assert!((chase.needle() as i32 - middle).abs() <= 4, "{ms}");
+    }
+}
+
+#[test]
+fn the_yarn_connects_its_ends_and_stays_thin() {
+    let knots = [[10.25, 20.], [30., 60.], [70., 65.], [90.5, 30.75]];
+    for (unit, scale) in [(1., 1), (1., 2), (3., 1)] {
+        let p = thread::draw(&knots, unit, scale);
+        let pixel = |[x, y]: [f64; 2]| -> [u8; 4] {
+            let at = |v: f64, edge: i32| {
+                ((v - f64::from(edge)) * f64::from(scale)) as i32
+            };
+            let i = (at(y, p.y) * p.width + at(x, p.x)) as usize * 4;
+            p.pixels[i..i + 4].try_into().unwrap()
+        };
+        for end in [knots[0], knots[3]] {
+            let [red, _, _, alpha] = pixel(end);
+            assert!(red > 180 && alpha > 200, "{:?}", pixel(end));
+        }
+        let covered = p.pixels.as_chunks::<4>().0.iter();
+        let area = covered.map(|p| f64::from(p[3]) / 255.).sum::<f64>()
+            / f64::from(scale * scale);
+        // About as long as the polygon and 3.4 wide.
+        assert!((250. ..450.).contains(&(area / unit)), "{area}");
+    }
 }
 
 /// A kitten at work, and the end of the connection where niri would be.
@@ -430,24 +681,47 @@ fn the_kitten_talks_to_niri() {
         &mut niri,
         json!({"look": {"visible": true, "shape": "default"}}),
     );
-    let sitting = next_header(&mut niri);
-    assert_eq!(sitting["image"]["scale"], 2);
-    let height = |h: &Value| h["image"]["height"].as_i64().unwrap() / 2;
-    assert!((85..=110).contains(&height(&sitting)), "{sitting}");
-    for i in 0..60 {
-        say(
-            &mut niri,
-            json!({"motion": {"t": i * 10_000, "dx": 9, "dy": 0}}),
+    let point = |niri: &mut BufReader<UnixStream>, t: u64, x: u64| {
+        let motion = json!({"t": t, "x": x, "y": 300, "dx": 9, "dy": 0});
+        say(niri, json!({"motion": motion}));
+    };
+    point(&mut niri, 0, 500);
+    // The first picture of each layer.
+    let layers = [0, 1].map(|layer| {
+        let image = next_header(&mut niri)["image"].take();
+        assert_eq!(
+            (&image["layer"], &image["scale"]),
+            (&layer.into(), &2.into())
         );
+        image
+    });
+    assert_eq!(layers[0]["anchor"], "screen");
+    let height = layers[0]["height"].as_i64().unwrap() / 2;
+    assert!((56..=90).contains(&height), "{height}");
+    // The point of the needle sits at the hotspot, apart from its border and shadow.
+    assert_eq!(layers[1]["anchor"], "pointer");
+    for side in ["x", "y"] {
+        let edge = layers[1][side].as_i64().unwrap();
+        assert!((-7..=-1).contains(&edge), "{edge}");
+    }
+    for i in 0..60 {
+        point(&mut niri, i * 10_000, 500 + i * 9);
         std::thread::sleep(MS * 10);
     }
+    // While it runs, every round of pictures ends with a request for the next refresh.
+    let mut round = vec![];
     let mut widest = 0;
-    for _ in 0..30 {
-        let width =
-            next_header(&mut niri)["image"]["width"].as_i64().unwrap() / 2;
-        widest = widest.max(width);
+    for _ in 0..40 {
+        let header = next_header(&mut niri);
+        if header.get("frame").is_some() {
+            assert!(round.is_sorted(), "{round:?}");
+            round.clear();
+            continue;
+        }
+        round.push(header["image"]["layer"].as_u64().unwrap());
+        widest = widest.max(header["image"]["width"].as_i64().unwrap() / 2);
     }
-    assert!(widest > 170, "{widest}");
+    assert!(widest > 90, "{widest}");
     // Nothing arrives while the pointer is hidden.
     say(&mut niri, json!({"look": {"visible": false}}));
     std::thread::sleep(MS * 200);
@@ -464,9 +738,10 @@ fn the_kitten_talks_to_niri() {
 fn a_takeover_in_the_middle_of_a_picture_is_a_quiet_end() {
     let (mut niri, kitten) = kitten();
     let look = json!({"look": {"visible": true}});
+    let motion = json!({"motion": {"x": 9, "y": 9}});
     writeln!(
         niri.get_mut(),
-        "{}\n{look}",
+        "{}\n{look}\n{motion}",
         json!({"output": {"scale": 8}})
     )
     .unwrap();
@@ -474,7 +749,7 @@ fn a_takeover_in_the_middle_of_a_picture_is_a_quiet_end() {
     niri.read_line(&mut header).unwrap();
     // The rest does not fit into the socket, so the kitten is still writing.
     let header: Value = serde_json::from_str(&header).unwrap();
-    assert!(header["bytes"].as_u64().unwrap() > 500_000, "{header}");
+    assert!(header["bytes"].as_u64().unwrap() > 300_000, "{header}");
     writeln!(niri.get_mut(), "{}", json!({"bye": {"reason": "replaced"}}))
         .unwrap();
     drop(niri);

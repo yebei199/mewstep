@@ -2,7 +2,7 @@
 
 The [manifest](../../../theme/kitten.json) is generated from the table in
 [clips.js](../../../art/paper/clips.js). The [player](../../../src/playback.rs)
-runs it at 60 ticks per second.
+runs it at 120 ticks per second.
 
 | State | Shows | Leaves for |
 | --- | --- | --- |
@@ -17,23 +17,23 @@ runs it at 60 ticks per second.
 
 States named `a-b` in the manifest are bridges from *a* to *b*. A bridge
 finishes before anything else can happen. The longest one on the way to a
-run takes 0.4 s. The ball stays on the pointer throughout.
+run takes 0.4 s. The ball stays at the hotspot throughout. Motion here is
+that of the ball, [which follows the pointer](../pointer/README.md).
 
 A nudge below 7 px does not start a run. The hug and the juggling need 24 px,
-because fingers on a wheel move the mouse. A reversal needs 3 px.
+because fingers on a wheel move the mouse. So does a reversal.
 
 ## Cost
 
-Measured with the release build in a nested session at 96 px, in percent of
-one CPU core:
+Measured with the release build in a nested session at 64 px and 100 refreshes
+per second, in percent of one CPU core:
 
 | | Kitten | niri, drawing included |
 | --- | --- | --- |
-| Sitting | 2 % | 1 % |
-| Running without a pause | 7 % | 3 % |
-| Sleeping | 1 % | 1 % |
+| Sitting | 1 % | 1 % |
+| Running in circles without a pause | 9 % | 5 % |
 
-The process holds 14 MB, of which 13 MB are the program file with its frames,
+The process holds 17 MB, of which 14 MB are the program file with its frames,
 shared with the disk cache. It sleeps while the pointer is hidden.
 
 [Player tests](../../../src/tests.rs) ·

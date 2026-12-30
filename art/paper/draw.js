@@ -125,7 +125,7 @@ function whisker(c, h, color, big) {
 }
 
 // ── 毛线球：真的一个球，几条宽线带互相压着，逐像素算出滚到哪一面 ──
-const R = 47, unit = (v) => { const d = Math.hypot(...v); return v.map((x) => x / d); };
+const R = 32, unit = (v) => { const d = Math.hypot(...v); return v.map((x) => x / d); };
 const BANDS = [
   { axis: unit([0.34, 0.86, 0.38]), half: 0.52, step: 0.26 },
   { axis: unit([0.93, 0.1, 0.36]), half: 0.60, step: 0.24 },
@@ -207,11 +207,9 @@ export function render(c, W, frame, { joints = false } = {}) {
   if (Math.hypot(...p.gaps.tail) > 0.4) { const o = fill("limb", INK, (g) => limb(g, p.tail)); gap(o, p.gaps.tail); a.drawImage(o, 0, 0); }
   near("nearfore");
 
-  // 线头和球不跟着身体翻
-  const loose = layer("loose", W); plain(loose.g);
-  { const g = loose.g, s = frame.thread.map(([x, y]) => [x * cs, y]); g.strokeStyle = "#f2705f"; g.lineWidth = 8; g.lineCap = g.lineJoin = "round"; curvePath(g, s, false); g.stroke(); }
+  // 球不跟着身体翻
   const ball = layer("ball", W); plain(ball.g); ball.g.scale(cs < 0 ? -1 : 1, 1); drawBall(ball.g, frame.spin, k);
-  shade(ball); a.drawImage(loose, 0, 0); a.drawImage(ball, 0, 0);
+  shade(ball); a.drawImage(ball, 0, 0);
   if (frame.state !== "sleep") front.forEach(paw);
 
   const face = layer("face", W), top = fill("head", INK, () => {});

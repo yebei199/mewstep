@@ -7,21 +7,29 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::playback::{Input, Player, Sample};
-use crate::theme::Theme;
-use crate::{Result, settings};
+use crate::chase::{Chase, needle_zoom};
+use crate::playback::{Input, Player};
+use crate::theme::{Picture, Pose, Theme};
+use crate::trail::Trail;
+use crate::{Result, settings, thread};
 
 /// How often to look for a new size chosen on the command line.
 const CHECK: Duration = Duration::from_secs(1);
 /// niri's limit for the side of a picture, and how much wider than high the kitten gets.
 const SIDE: u32 = 2048;
 const STRETCH: u32 = 4;
+/// Positions are compared and drawn in this fraction of a pixel.
+const FINE: f64 = 8.;
+/// A longer time between two refreshes means that nothing moved.
+const STALL: Duration = Duration::from_millis(60);
+/// Assumed until niri tells the refresh interval.
+const REFRESH: Duration = Duration::from_micros(16_667);
 
 /// The companion socket next to niri's own.
 pub fn socket() -> Result<PathBuf> {
     let niri =
         std::env::var_os("NIRI_SOCKET").ok_or("NIRI_SOCKET is not set")?;
-    Ok(PathBuf::from(niri).with_extension("companion.sock"))
+    Ok(PathBuf::from(niri).with_extension("companion"))
 }
 
 pub enum End {
@@ -34,7 +42,7 @@ pub enum End {
 pub struct Companion {
     stream: UnixStream,
     theme: Theme,
-    player: Player,
+    chase: Option<Chase>,
     inbox: Vec<u8>,
     /// niri's clock at one instant of ours.
     clock: Option<(Instant, u64)>,
@@ -42,15 +50,47 @@ pub struct Companion {
     scale: i32,
     size: u32,
     checked: Option<Instant>,
-    /// What is on the screen: frame, side, tilt, size and scale.
-    shown: Option<(usize, bool, f64, u32, i32)>,
+    refresh: Duration,
+    /// When niri last announced a refresh. The first version of the protocol did not.
+    drawn: Option<Instant>,
+    /// The time between the last two refreshes: a busy computer skips some.
+    pace: Option<Duration>,
+    /// The next picture has to wait until then.
+    due: Option<Instant>,
+    trail: Trail,
+    /// What is on the screen.
+    shown: Shown,
+}
+
+/// Two layers, each described by all that its picture depends on. Yarn and kitten share one, or
+/// a refresh between two pictures would tear them apart.
+#[derive(Default)]
+struct Shown {
+    scene: Option<(Vec<[i64; 2]>, Pose, u32, i32)>,
+    needle: Option<(usize, u32, i32)>,
+}
+
+/// The layers of niri. The needle is on top.
+#[derive(Clone, Copy)]
+enum Layer {
+    /// At a fixed place of the screen.
+    Scene = 0,
+    /// Moved along with the pointer by niri itself.
+    Needle = 1,
+}
+
+/// Store the new value. Returns whether it differs from the old one.
+fn renew<T: PartialEq>(slot: &mut Option<T>, new: T) -> bool {
+    let fresh = slot.as_ref() != Some(&new);
+    *slot = Some(new);
+    fresh
 }
 
 impl Companion {
     pub fn new(stream: UnixStream, theme: Theme) -> Self {
         Self {
             stream,
-            player: Player::new(theme.graph.clone(), Instant::now()),
+            chase: None,
             size: theme.size,
             theme,
             inbox: Vec::new(),
@@ -58,7 +98,12 @@ impl Companion {
             visible: false,
             scale: 1,
             checked: None,
-            shown: None,
+            refresh: REFRESH,
+            drawn: None,
+            pace: None,
+            due: None,
+            trail: Trail::default(),
+            shown: Shown::default(),
         }
     }
 
@@ -114,11 +159,33 @@ impl Companion {
         if let Some(output) = message.get("output") {
             let scale = output["scale"].as_f64().unwrap_or(1.);
             self.scale = (scale.ceil() as i32).clamp(1, 8);
+            self.refresh = output["refresh_us"]
+                .as_u64()
+                .map_or(REFRESH, Duration::from_micros)
+                .clamp(Duration::from_millis(2), Duration::from_millis(50));
+        }
+        if message.get("frame").is_some() {
+            let now = Instant::now();
+            let took = self.drawn.replace(now).map(|last| now - last);
+            self.pace = took.filter(|took| *took < STALL);
+            self.due = None;
         }
         let number = |v: &Value| v.as_f64().unwrap_or(0.);
-        let (body, input) = if let Some(body) = message.get("motion") {
-            (body, Input::Move(number(&body["dx"]), number(&body["dy"])))
-        } else if let Some(body) = message.get("scroll") {
+        if let Some(body) = message.get("motion") {
+            let at = self.when(body);
+            let to = [number(&body["x"]), number(&body["y"])];
+            let unit = self.unit();
+            self.chase
+                .get_or_insert_with(|| {
+                    let player = Player::new(self.theme.graph.clone(), at);
+                    let needle = self.theme.needle.clone();
+                    Chase::new(player, needle, unit, to, at)
+                })
+                .point(to, at);
+            self.trail.add(at, to);
+            return;
+        }
+        let (body, input) = if let Some(body) = message.get("scroll") {
             // A notch of a wheel, or as far on a touchpad.
             let notches = |v120: &Value, px: &Value| {
                 v120.as_f64().map_or(number(px) / 15., |v| v / 120.)
@@ -134,10 +201,17 @@ impl Companion {
             return;
         };
         let at = self.when(body);
-        self.player.react(input, at);
+        if let Some(chase) = &mut self.chase {
+            chase.react(input, at);
+        }
     }
 
-    /// Send a picture if it differs from the last. Returns when to look again.
+    /// Screen pixels per pixel at the size the artwork was made for.
+    fn unit(&self) -> f64 {
+        f64::from(self.size.max(1)) / f64::from(self.theme.size)
+    }
+
+    /// Bring the screen up to date. Returns when to look again.
     fn show(&mut self, now: Instant) -> Result<Option<Instant>> {
         if !self.visible {
             return Ok(None);
@@ -148,40 +222,89 @@ impl Companion {
         }
         let check = now + CHECK;
         if self.size == 0 {
-            if self.shown.take().is_some() {
+            if std::mem::take(&mut self.shown).needle.is_some() {
                 self.write(b"{\"clear\": {}}\n")?;
             }
             return Ok(Some(check));
         }
-        let sample = self.player.sample(now);
-        let key = (
-            sample.frame,
-            sample.mirror,
-            sample.tilt,
-            self.size,
-            self.scale,
-        );
-        if self.shown != Some(key) {
-            self.send(&sample)?;
-            self.shown = Some(key);
+        if let Some(due) = self.due.filter(|due| now < *due) {
+            return Ok(Some(due));
         }
-        Ok(Some(sample.deadline.min(check)))
+        let unit = self.unit();
+        let Some(chase) = &mut self.chase else {
+            return Ok(None);
+        };
+        chase.resize(unit);
+        let sample = chase.sample(now);
+        if !chase.moves() {
+            self.due = None;
+            self.draw(sample.pose, now)?;
+            return Ok(Some(sample.deadline.min(check)));
+        }
+        self.draw(sample.pose, now)?;
+        // In step with the screen if niri can tell, otherwise at the same rate. The timer also
+        // covers a refresh that never comes.
+        self.write(b"{\"frame\": {}}\n")?;
+        let wait = self.refresh * if self.drawn.is_some() { 4 } else { 1 };
+        let last = self.due.filter(|due| now < *due + self.refresh);
+        self.due = Some(last.unwrap_or(now) + wait);
+        Ok(self.due)
     }
 
-    fn send(&mut self, sample: &Sample) -> Result<()> {
-        let most = SIDE / (self.size * STRETCH);
+    fn draw(&mut self, mut pose: Pose, now: Instant) -> Result<()> {
+        let (size, unit) = (self.size, self.unit());
+        let most = SIDE / (size * STRETCH);
         let scale = self.scale.min(most as i32).max(1);
-        let picture = self.theme.draw(sample, self.size, scale)?;
+        // niri moves the needle at once but shows the yarn a refresh after the kitten drew it.
+        let lead = self.trail.ahead(now, self.pace.unwrap_or(self.refresh));
+        let Some(chase) = &self.chase else {
+            return Ok(());
+        };
+
+        let ball = chase.ball().map(|v| (v * FINE).round() / FINE);
+        let yarn = chase.yarn(lead);
+        let frame = chase.needle();
+        let key = yarn.map(|p| p.map(|v| (v * FINE).round() as i64)).to_vec();
+        pose.shift = ball.map(|v| v - v.floor());
+        if renew(&mut self.shown.scene, (key, pose, size, scale)) {
+            let whole = ball.map(|v| v.floor() as i32);
+            let kitten = self.theme.draw(&pose, unit, scale)?.at(whole);
+            let yarn = thread::draw(&yarn, unit, scale);
+            self.send(Layer::Scene, &yarn.under(&kitten, scale), scale)?;
+        }
+
+        if renew(&mut self.shown.needle, (frame, size, scale)) {
+            let pose = Pose {
+                frame,
+                ..Pose::default()
+            };
+            let needle = self.theme.draw(&pose, needle_zoom(unit), scale)?;
+            self.send(Layer::Needle, &needle, scale)?;
+        }
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        layer: Layer,
+        picture: &Picture,
+        scale: i32,
+    ) -> Result<()> {
+        let anchor = match layer {
+            Layer::Scene => "screen",
+            Layer::Needle => "pointer",
+        };
         let header = json!({
             "bytes": picture.pixels.len(),
             "image": {
-                "width": picture.width, "height": picture.height, "scale": scale,
+                "layer": layer as u8, "anchor": anchor, "scale": scale,
+                "width": picture.width, "height": picture.height,
                 "x": picture.x, "y": picture.y,
             },
         });
         let mut message = header.to_string().into_bytes();
         message.push(b'\n');
-        message.extend(picture.pixels);
+        message.extend(&picture.pixels);
         self.write(&message)
     }
 

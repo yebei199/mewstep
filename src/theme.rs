@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::graph::{Graph, Manifest};
-use crate::playback::Sample;
+use crate::needle::Needle;
 use crate::{Result, ensure};
 
 const SIDE: u32 = 1024;
@@ -15,6 +15,7 @@ pub struct Theme {
     pub graph: Arc<Graph>,
     /// The nominal height on screen.
     pub size: u32,
+    pub needle: Needle,
     density: f64,
     frames: Vec<Frame>,
     pack: Cow<'static, [u8]>,
@@ -34,6 +35,52 @@ pub struct Picture {
     pub x: i32,
     pub y: i32,
     pub pixels: Vec<u8>,
+}
+
+impl Picture {
+    pub fn at(self, [x, y]: [i32; 2]) -> Self {
+        Self {
+            x: self.x + x,
+            y: self.y + y,
+            ..self
+        }
+    }
+
+    /// One picture that shows both, with `top` covering this one.
+    pub fn under(&self, top: &Self, scale: i32) -> Self {
+        let (x, y) = (self.x.min(top.x), self.y.min(top.y));
+        let right = |p: &Self| (p.x - x) * scale + p.width;
+        let bottom = |p: &Self| (p.y - y) * scale + p.height;
+        let width = right(self).max(right(top));
+        let height = bottom(self).max(bottom(top));
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        for part in [self, top] {
+            let long = part.width as usize * 4;
+            let rows = part.pixels.chunks_exact(long);
+            for (row, from) in rows.enumerate() {
+                let line = ((part.y - y) * scale + row as i32) * width;
+                let start = (line + (part.x - x) * scale) as usize * 4;
+                let onto = pixels[start..start + long].as_chunks_mut::<4>().0;
+                for (below, above) in
+                    onto.iter_mut().zip(from.as_chunks::<4>().0)
+                {
+                    let rest = 255 - u16::from(above[3]);
+                    for (b, a) in below.iter_mut().zip(above) {
+                        *b = a.saturating_add(
+                            ((u16::from(*b) * rest + 127) / 255) as u8,
+                        );
+                    }
+                }
+            }
+        }
+        Self {
+            width,
+            height,
+            x,
+            y,
+            pixels,
+        }
+    }
 }
 
 impl Theme {
@@ -80,6 +127,7 @@ impl Theme {
         Ok(Self {
             graph,
             size: manifest.size.into(),
+            needle: manifest.needle,
             density: manifest.density,
             frames,
             pack,
@@ -112,42 +160,55 @@ impl Theme {
         Ok(rgba)
     }
 
-    /// Draw a sample `size` logical pixels high with `scale` pixels per logical pixel.
+    /// Draw a pose `zoom` times its nominal size with `scale` pixels per logical pixel.
     pub fn draw(
         &mut self,
-        sample: &Sample,
-        size: u32,
+        pose: &Pose,
+        zoom: f64,
         scale: i32,
     ) -> Result<Picture> {
-        // Logical pixels per stored pixel.
-        let zoom = f64::from(size) / f64::from(self.size) / self.density;
-        let frame = &self.frames[sample.frame];
+        let frame = &self.frames[pose.frame];
         let pixels = match self.decoded.take() {
-            Some((shown, pixels)) if shown == sample.frame => pixels,
+            Some((shown, pixels)) if shown == pose.frame => pixels,
             _ => self.decode(frame)?,
         };
-        let picture = Placement::new(sample, zoom).draw(frame, &pixels, scale);
-        self.decoded = Some((sample.frame, pixels));
+        let picture = Placement::new(pose, zoom / self.density)
+            .draw(frame, &pixels, scale);
+        self.decoded = Some((pose.frame, pixels));
         Ok(picture)
     }
 }
 
-/// Turn, then mirror, then scale around the hotspot.
+/// A frame and how to lay it down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub frame: usize,
+    pub mirror: bool,
+    /// Clockwise on screen for a sprite that faces right.
+    pub tilt: f64,
+    /// Move the hotspot by a fraction of a logical pixel.
+    pub shift: [f64; 2],
+}
+
+/// Turn, then mirror, then scale around the hotspot, then shift.
 struct Placement {
+    /// Logical pixels per stored pixel.
     zoom: f64,
     sin: f64,
     cos: f64,
     flip: f64,
+    shift: [f64; 2],
 }
 impl Placement {
-    fn new(sample: &Sample, zoom: f64) -> Self {
-        let (sin, cos) = sample.tilt.sin_cos();
-        let flip = if sample.mirror { -1. } else { 1. };
+    fn new(pose: &Pose, zoom: f64) -> Self {
+        let (sin, cos) = pose.tilt.sin_cos();
+        let flip = if pose.mirror { -1. } else { 1. };
         Self {
             zoom,
             sin,
             cos,
             flip,
+            shift: pose.shift,
         }
     }
 
@@ -155,10 +216,11 @@ impl Placement {
     fn bounds(&self, frame: &Frame) -> [i32; 4] {
         let ((w, h), (x, y)) = (frame.size, frame.hotspot);
         let (right, bottom) = (f64::from(w) - x, f64::from(h) - y);
-        let (mut min, mut max) = ((0f64, 0f64), (0f64, 0f64));
+        let [sx, sy] = self.shift;
+        let (mut min, mut max) = ((sx, sy), (sx, sy));
         for (x, y) in [(-x, -y), (right, -y), (-x, bottom), (right, bottom)] {
-            let dx = self.flip * (x * self.cos - y * self.sin) * self.zoom;
-            let dy = (x * self.sin + y * self.cos) * self.zoom;
+            let dx = sx + self.flip * (x * self.cos - y * self.sin) * self.zoom;
+            let dy = sy + (x * self.sin + y * self.cos) * self.zoom;
             min = (min.0.min(dx), min.1.min(dy));
             max = (max.0.max(dx), max.1.max(dy));
         }
@@ -174,10 +236,11 @@ impl Placement {
         // Shrinking averages four points per pixel. At half size these are exactly the four pixels.
         let taps: &[f64] = if step > 1.3 { &[-0.25, 0.25] } else { &[0.] };
         let share = 1. / (taps.len() * taps.len()) as f32;
-        let corner = (f64::from(left * scale), f64::from(top * scale));
+        let corner = [(left, self.shift[0]), (top, self.shift[1])]
+            .map(|(edge, shift)| (f64::from(edge) - shift) * f64::from(scale));
         for (i, out) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let column = (i % width as usize) as f64 + corner.0 + 0.5;
-            let row = (i / width as usize) as f64 + corner.1 + 0.5;
+            let column = (i % width as usize) as f64 + corner[0] + 0.5;
+            let row = (i / width as usize) as f64 + corner[1] + 0.5;
             let mut sum = [0f32; 4];
             for ty in taps {
                 for tx in taps {

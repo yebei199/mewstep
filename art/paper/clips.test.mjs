@@ -40,5 +40,5 @@ test("no frame inside a clip jumps", () => {
   }
 });
 test("the painter gets finite numbers", () => {
-  for (const f of frames) { const p = finish(f); assert.ok([...Object.values(p.parts).flat(), ...p.ear, p.blink, p.spin, ...p.thread.flat()].every(Number.isFinite)); }
+  for (const f of frames) { const p = finish(f); assert.ok([...Object.values(p.parts).flat(), ...p.ear, p.blink, p.spin].every(Number.isFinite)); }
 });

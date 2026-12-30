@@ -7,8 +7,9 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FPS, theme } from "./clips.js";
+import { knot, STEPS, SWING } from "./needle.js";
 
-const SIZE = 96; // default on-screen size, the height of the sitting kitten with its border
+const SIZE = 64; // default on-screen size, the height of the sitting kitten with its border
 const TALL = 330; // the same height in drawing units
 const DENSITY = 2; // stored pixels per screen pixel at the default size
 const WORKERS = 6;
@@ -25,7 +26,9 @@ const reduce = (png) => new Promise((done, fail) => {
 const { chromium } = await import(pathToFileURL(resolve(process.argv[2], "index.mjs")));
 const { frames, states } = theme();
 const chrome = await chromium.launch({ executablePath: process.env.CHROME, args: ["--disable-background-networking", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)] });
-const packed = new Array(frames.length);
+// The needle comes last, with its scarf on the way from the left to the right.
+const NEEDLE = frames.length, packed = new Array(NEEDLE + STEPS);
+const swings = Array.from({ length: STEPS }, (_, i) => SWING * ((2 * i) / (STEPS - 1) - 1));
 try {
   await Promise.all(Array.from({ length: WORKERS }, async (_, worker) => {
     const tab = await chrome.newPage();
@@ -35,15 +38,16 @@ try {
       return name ? route.fulfill({ path: join(import.meta.dirname, name) }) : route.fulfill({ body: "<!doctype html><body>", contentType: "text/html" });
     });
     await tab.goto("http://sprite.local/");
-    for (let from = worker; from < frames.length; from += WORKERS * 32) {
-      const mine = []; for (let i = from; i < Math.min(frames.length, from + WORKERS * 32); i += WORKERS) mine.push(i);
-      const done = await tab.evaluate(async ({ mine, scale }) => {
-        const { render, SPAN, pivot } = await import("./draw.js"), { theme, finish } = await import("./clips.js");
+    for (let from = worker; from < packed.length; from += WORKERS * 32) {
+      const mine = []; for (let i = from; i < Math.min(packed.length, from + WORKERS * 32); i += WORKERS) mine.push(i);
+      const done = await tab.evaluate(async ({ mine, scale, density, swings }) => {
+        const { render, SPAN, pivot } = await import("./draw.js"), { theme, finish } = await import("./clips.js"), { drawNeedle, REACH } = await import("./needle.js");
         const { frames } = (window.sheet ??= theme()), W = Math.round(SPAN * scale), k = W / SPAN;
         const full = (window.full ??= new OffscreenCanvas(W, W)), c = full.getContext("2d", { willReadFrequently: true }), out = [];
         for (const i of mine) {
-          const f = finish(frames[i]), [px, py] = pivot(f.turn);
-          render(c, W, f);
+          const f = frames[i] && finish(frames[i]), [px, py] = f ? pivot(f.turn) : [0.5, 0.5];
+          if (f) render(c, W, f);
+          else { if (REACH * density > W / 2) throw new Error("the needle does not fit"); c.clearRect(0, 0, W, W); c.save(); c.translate(W / 2, W / 2); drawNeedle(c, density, swings[i - frames.length]); c.restore(); }
           const { data } = c.getImageData(0, 0, W, W);
           let x0 = W, y0 = W, x1 = -1, y1 = -1;
           for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (data[(y * W + x) * 4 + 3] > 3) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
@@ -54,8 +58,11 @@ try {
           out.push([btoa(text), +(px * W - x0).toFixed(2), +(py * W - y0).toFixed(2)]);
         }
         return out;
-      }, { mine, scale: (SIZE * DENSITY) / TALL });
-      for (const [j, [png, x, y]] of done.entries()) packed[mine[j]] = [await reduce(Buffer.from(png, "base64")), x, y];
+      }, { mine, scale: (SIZE * DENSITY) / TALL, density: DENSITY, swings });
+      for (const [j, [text, x, y]] of done.entries()) {
+        // A palette of its own for every picture would make the resting needle flicker.
+        const png = Buffer.from(text, "base64"); packed[mine[j]] = [mine[j] < NEEDLE ? await reduce(png) : png, x, y];
+      }
     }
   }));
 } finally { await chrome.close(); }
@@ -71,6 +78,7 @@ writeFileSync(join(dir, "kitten.json"), `{
   "size": ${SIZE},
   "density": ${DENSITY},
   "start": "sit",
+  "needle": ${row({ first: NEEDLE, swing: SWING, knots: swings.map((s) => knot(s).map((v) => +v.toFixed(2))) })},
   "states": {
 ${Object.entries(states).map(([k, s]) => `    ${row(k)}: ${row(s)}`).join(",\n")}
   },

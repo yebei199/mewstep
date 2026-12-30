@@ -54,9 +54,12 @@ fn every_frame_shows_the_kitten_and_a_ball_at_the_hotspot() {
     let (manifest, frames) = theme();
     let pixels = manifest["size"].as_f64().unwrap()
         * manifest["density"].as_f64().unwrap();
-    let ball = pixels * 0.14;
+    let ball = pixels * 0.09;
     // The body is narrowest halfway through a turn.
-    for (i, f) in frames.iter().enumerate() {
+    let needle = number(&manifest["needle"]["first"]);
+    let knots = manifest["needle"]["knots"].as_array().unwrap();
+    assert_eq!(needle + knots.len(), frames.len());
+    for (i, f) in frames[..needle].iter().enumerate() {
         let (x, y) = f.hotspot;
         let (w, h) = (f.width as f64, f.height as f64);
         assert!(

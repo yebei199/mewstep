@@ -22,8 +22,8 @@
         pkgs:
         pkgs.fetchurl {
           name = "kitten.frames";
-          url = "https://github.com/yebei199/mewstep/releases/download/v0.3.0/kitten.frames";
-          hash = "sha256-6KXTnIM8ScDbClkt3EHpX2SWyb4dOSVs+KEXtQmegfo=";
+          url = "https://github.com/yebei199/mewstep/releases/download/v0.4.0/kitten.frames";
+          hash = "sha256-rPJ4UU5KnwvTlYAfTZyIGHJ+eObnrQp/0T5U0xI3z4k=";
         };
       each = lib.genAttrs [
         "x86_64-linux"
@@ -59,7 +59,7 @@
           default = compositor;
           mewstep = nixpkgs.legacyPackages.${system}.rustPlatform.buildRustPackage {
             pname = "mewstep";
-            version = "0.3.0";
+            version = "0.4.0";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [

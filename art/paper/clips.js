@@ -1,28 +1,27 @@
-// Every movement as frames at 60 per second. A loop closes on itself, and a bridge
+// Every movement as frames at 120 per second. Lengths in the table count 60ths. A loop closes on itself, and a bridge
 // starts exactly on the pose it leaves and ends exactly on the pose it joins.
 import { LEGS, POSES, STRIDE, TAIL } from "./poses.js";
 
-export const FPS = 60;
-export const RUN = 24; // frames per stride
+export const FPS = 120;
+const X = FPS / 60;
+export const RUN = 24 * X; // frames per stride
 const TAU = Math.PI * 2;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, k) => a + (b - a) * k;
 const ease = (k) => k * k * (3 - 2 * k);
-const THREAD = [[33, 32], [47, 21], [58, 20], [70, 28], [82, 35], [93, 30], [95, 20], [87, 17]];
 
 const pose = (name) => ({
   parts: Object.fromEntries(Object.entries(POSES[name].parts).map(([k, v]) => [k, v.slice()])),
   front: POSES[name].front,
 });
 /** Fill in what a movement leaves unsaid. `extra` holds the numbers a bridge blends besides the joints. */
-function frame(state, { parts, front }, { ear = 0, twitch = 0, blink = 0, look = [0.8, 0.7], spin = 0, sway = 0, drag = 0, turn = 0 } = {}) {
-  return { state, front, parts: { ...parts, extra: [ear, twitch, blink, ...look, spin, sway, drag] }, turn };
+function frame(state, { parts, front }, { ear = 0, twitch = 0, blink = 0, look = [0.8, 0.7], spin = 0, turn = 0 } = {}) {
+  return { state, front, parts: { ...parts, extra: [ear, twitch, blink, ...look, spin] }, turn };
 }
 /** What the painter needs. */
 export function finish(f) {
-  const { extra, ...parts } = f.parts, [ear, twitch, blink, lx, ly, spin, sway, drag] = extra;
-  const thread = THREAD.map(([x, y], i) => { const k = (i / (THREAD.length - 1)) ** 1.3; return [x - drag * k, y + sway * k]; });
-  return { parts, front: f.front, turn: f.turn, lean: 0, ear: [ear + twitch, ear], blink: clamp(blink), spin, look: [lx, ly], state: f.state, thread };
+  const { extra, ...parts } = f.parts, [ear, twitch, blink, lx, ly, spin] = extra;
+  return { parts, front: f.front, turn: f.turn, lean: 0, ear: [ear + twitch, ear], blink: clamp(blink), spin, look: [lx, ly], state: f.state };
 }
 /** Move one paw. The joints above follow less and less towards the body. */
 function reach(l, dx, dy, turn = 0) {
@@ -45,7 +44,7 @@ export function sit(t) {
   const u = ((t % 6) + 6) % 6;
   return frame("sit", p, {
     blink: Math.max(pulse(u, 2.1, 0.09), pulse(u, 4.9, 0.09), pulse(u, 5.18, 0.09)),
-    twitch: 0.16 * Math.sin(Math.PI * clamp((u - 3.5) / 0.22)), look: [0.78 + 0.2 * Math.sin(a), 0.7], sway: 2 * Math.sin(2 * a),
+    twitch: 0.16 * Math.sin(Math.PI * clamp((u - 3.5) / 0.22)), look: [0.78 + 0.2 * Math.sin(a), 0.7],
   });
 }
 const MEAN = Object.fromEntries(Object.keys(STRIDE[0].parts).map((k) => [k, STRIDE[0].parts[k].map((_, i) => STRIDE.reduce((a, p) => a + p.parts[k][i], 0) / STRIDE.length)]));
@@ -57,7 +56,7 @@ export function run(c) {
   for (const k in MEAN) parts[k] = MEAN[k].map((_, j) => near.reduce((a, q, m) => a + w[m] * q[k][j], 0));
   // The wave leaves the hips and reaches the tip last and widest.
   for (let j = 0; j < TAIL; j++) { const k = j / (TAIL - 1); parts.tail[3 + j] += (0.05 + 0.24 * k) * Math.sin(TAU * c - 2.9 * k + 0.4); }
-  return frame("run", { parts, front: [] }, { ear: 0.3 + 0.07 * Math.sin(TAU * c + 1), look: [0.7, 0.35], spin: TAU * c, drag: 11, sway: 2 * Math.sin(TAU * c) });
+  return frame("run", { parts, front: [] }, { ear: 0.3 + 0.07 * Math.sin(TAU * c + 1), look: [0.7, 0.35], spin: TAU * c });
 }
 export const brake = () => frame("brake", pose("brake"), { ear: -0.08, look: [0.8, 0.7] });
 /** Raise a paw, slap the ball and let it rest there. */
@@ -65,7 +64,7 @@ export function pat(t) {
   const p = pose("pat"), q = p.parts, up = Math.sin(Math.PI * clamp(t / 0.18)), hit = t > 0.18 ? Math.exp(-(t - 0.18) * 9) : 0;
   reach(q.nearfore, -8 * up, -36 * up + 6 * hit, -0.5 * up);
   q.head[1] += -5 * up + 4 * hit; q.head[4] += 4 * up;
-  return frame("pat", p, { spin: 0.5 * (1 - hit) * (t > 0.18), sway: 7 * hit * Math.sin(t * 40), ear: 0.12 * hit });
+  return frame("pat", p, { spin: 0.5 * (1 - hit) * (t > 0.18), ear: 0.12 * hit });
 }
 /** Hold the ball and paw at it with alternating hands. Two rounds per turn of the ball. */
 export function hug(t) {
@@ -74,7 +73,7 @@ export function hug(t) {
   q.head[0] += 2.5 * a; q.head[4] += 5 * a; q.head[1] += 2 * b; q.spine[9] += 2 * a; q.spine[12] += 2.5 * a;
   reach(q.nearhind, 0, -4 * Math.max(0, a), -0.2 * Math.max(0, a)); reach(q.farhind, 0, -7 * Math.max(0, -a), -0.3 * Math.max(0, -a));
   wag(q, 0.3, w / 2);
-  return frame("hug", p, { spin: w / 2, look: [0.5 + 0.3 * a, 0.9], sway: 3 * b });
+  return frame("hug", p, { spin: w / 2, look: [0.5 + 0.3 * a, 0.9] });
 }
 /** Lie on the back and juggle with all four feet. */
 export function back(t) {
@@ -82,7 +81,7 @@ export function back(t) {
   LEGS.forEach((name, i) => { const a = w + [0, 2.6, 3.6, 5.6][i]; reach(q[name], 9 * Math.cos(a), 10 * Math.sin(a) + 1, 0.22 * Math.cos(a)); });
   const s = Math.sin(w / 2); q.head[4] += 4 * s; q.spine[3] += 3 * s; q.spine[0] += 4 * s;
   wag(q, 0.24, w / 2);
-  return frame("back", p, { spin: w / 2, look: [-0.7, -0.5], sway: 3 * Math.cos(w) });
+  return frame("back", p, { spin: w / 2, look: [-0.7, -0.5] });
 }
 /** Sleep. One breath takes four seconds. */
 export function sleep(t) {
@@ -122,16 +121,16 @@ export function turn(phase, n) {
 // ── The theme: clips, and what leads from one to the next ──
 const still = { if: "still", ms: 110 }, wake = (travel) => ({ if: "move", travel });
 const TABLE = {
-  sit: { loop: sit, frames: 180, hold: 2, on: [[wake(7), "run", 6, 15], [{ if: "press" }, "pat", 3, 7], [{ if: "scroll" }, "hug", 3, 22], [{ if: "quiet", ms: 10000 }, "sleep", 1, 72]] },
+  sit: { loop: sit, frames: 180, hold: 2 * X, on: [[wake(7), "run", 6, 15], [{ if: "press" }, "pat", 3, 7], [{ if: "scroll" }, "hug", 3, 22], [{ if: "quiet", ms: 10000 }, "sleep", 1, 72]] },
   run: { loop: (t) => run((t * FPS) / RUN), frames: RUN, hold: 1, lean: true, on: [[{ if: "back" }, "turn", 8, 15], [still, "brake", 8, 13]] },
-  settle: { once: () => bridge(brake, sit, 46), then: ["sit", 46], on: [[wake(7), "run", 5, 13], [{ if: "press" }, "pat", 2, 9], [{ if: "scroll" }, "hug", 2, 22]] },
-  pat: { once: () => Array.from({ length: 24 }, (_, f) => pat(f / FPS)), then: ["unpat", 0], on: [[wake(7), "run", 4, 13]] },
-  hug: { loop: hug, frames: 96, hold: 1, on: [[wake(24), "run", 4, 17], [{ if: "keen" }, "back", 4, 34], [{ if: "calm", ms: 800 }, "sit", 4, 34]] },
-  back: { loop: back, frames: 96, hold: 1, on: [[wake(24), "run", 4, 22], [{ if: "calm", ms: 900 }, "sit", 4, 46]] },
-  sleep: { loop: sleep, frames: 60, hold: 4, on: [[wake(7), "run", 1, 24], [{ if: "press" }, "sit", 1, 40], [{ if: "scroll" }, "hug", 1, 34]] },
+  settle: { once: () => bridge(brake, sit, 46 * X), then: ["sit", 46 * X], on: [[wake(7), "run", 5, 13], [{ if: "press" }, "pat", 2, 9], [{ if: "scroll" }, "hug", 2, 22]] },
+  pat: { once: () => Array.from({ length: 24 * X }, (_, f) => pat(f / FPS)), then: ["unpat", 0], on: [[wake(7), "run", 4, 13]] },
+  hug: { loop: hug, frames: 96 * X, hold: 1, on: [[wake(24), "run", 4, 17], [{ if: "keen" }, "back", 4, 34], [{ if: "calm", ms: 800 }, "sit", 4, 34]] },
+  back: { loop: back, frames: 96 * X, hold: 1, on: [[wake(24), "run", 4, 22], [{ if: "calm", ms: 900 }, "sit", 4, 46]] },
+  sleep: { loop: sleep, frames: 60, hold: 4 * X, on: [[wake(7), "run", 1, 24], [{ if: "press" }, "sit", 1, 40], [{ if: "scroll" }, "hug", 1, 34]] },
 };
 const RAW = { sit, run: (t) => run((t * FPS) / RUN), brake, pat, hug, back, sleep };
-const HOLD = { sit: 2, sleep: 4 };
+const HOLD = { sit: 2 * X, sleep: 4 * X };
 /** The frame that follows a bridge of n frames. */
 const next = (n, goal) => (n && Math.round((n + 1) / (HOLD[goal] ?? 1)));
 
@@ -141,8 +140,8 @@ export function theme() {
   const clips = {};
   for (const [name, c] of Object.entries(TABLE)) clips[name] = c.loop ? Array.from({ length: c.frames }, (_, f) => c.loop((f * c.hold) / FPS)) : c.once();
   // A slap may repeat before the paw is back.
-  clips.unpat = bridge((t) => pat(23 / FPS + t), sit, 26);
-  TABLE.unpat = { then: ["sit", 26], on: [[wake(7), "run", 3, 13], [{ if: "press" }, "pat", 2, 6], [{ if: "scroll" }, "hug", 2, 22]] };
+  clips.unpat = bridge((t) => pat((24 * X - 1) / FPS + t), sit, 26 * X);
+  TABLE.unpat = { then: ["sit", 26 * X], on: [[wake(7), "run", 3, 13], [{ if: "press" }, "pat", 2, 6], [{ if: "scroll" }, "hug", 2, 22]] };
   for (const [name, c] of Object.entries(TABLE)) {
     const list = clips[name], hold = c.hold ?? 1;
     const s = (states[name] = { first: add(list), count: list.length });
@@ -151,8 +150,8 @@ export function theme() {
     s.then = c.then ? { go: c.then[0], at: next(c.then[1], c.then[0]) } : { go: name };
     s.on = [];
   }
-  for (const [name, c] of Object.entries(TABLE)) for (const [when, goal, entries, n] of c.on) {
-    const list = clips[name], hold = c.hold ?? 1, loops = !!c.loop, id = goal === "brake" ? "brake" : goal === "turn" ? "turn" : `${name}-${goal}`, all = [];
+  for (const [name, c] of Object.entries(TABLE)) for (const [when, goal, entries, length] of c.on) {
+    const n = length * X, list = clips[name], hold = c.hold ?? 1, loops = !!c.loop, id = goal === "brake" ? "brake" : goal === "turn" ? "turn" : `${name}-${goal}`, all = [];
     for (let e = 0; e < entries; e++) {
       const i = Math.floor((e * list.length) / entries);
       // One frame before the entry gives its speed.
@@ -164,7 +163,13 @@ export function theme() {
     if (goal === "turn") Object.assign(s, { lean: true, flip: true, then: { go: "run", at: n + 1, step: RUN / entries } });
     else if (goal === "brake") s.then = { go: "settle" };
     else s.then = { go: goal, at: next(n, goal) };
-    if (goal === "run") s.lean = true;
+    if (goal === "run") {
+      s.lean = true;
+      // Set off the other way: turn round while getting up.
+      const list = all.map((f, i) => ({ ...f, turn: ease(((i % n) + 1) / (n + 1)) }));
+      states[`${name}-about`] = { ...s, first: add(list), flip: true };
+      states[name].on.push({ ...when, about: true, go: `${name}-about`, entries });
+    }
     states[name].on.push({ ...when, go: id, entries });
   }
   return { frames, states };

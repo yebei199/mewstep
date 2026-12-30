@@ -14,6 +14,7 @@ Everything in [paper/](paper/) is code. No model, texture or font is involved.
 | [run-keys.js](paper/run-keys.js) | Eight key poses of one gallop stride |
 | [clips.js](paper/clips.js) | How each movement plays, the bridges between them, and the rules that lead from one to the next |
 | [draw.js](paper/draw.js) | Joints to paper: skin, face, whiskers, yarn, cream gaps and the white border |
+| [needle.js](paper/needle.js) | The needle, its scarf and where the thread is tied |
 | [pack.mjs](paper/pack.mjs) | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames` |
 
 The spine has five joints, the tail thirteen and each leg four and a paw.
@@ -35,7 +36,8 @@ can vary slightly by browser.
 
 Attach the new `theme/kitten.frames` to the next release, and put its address
 and hash into [flake.nix](../flake.nix). `nix hash file theme/kitten.frames`
-prints the hash. `node art/paper/preview.mjs` renews the picture in the README.
+prints the hash. `node art/paper/preview.mjs target/release/mewstep` renews the picture in the
+README.
 
 # The earlier Blender kitten
 

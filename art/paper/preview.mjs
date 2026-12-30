@@ -1,43 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Play the packed theme into docs/preview.webp. Needs ImageMagick 7 and ffmpeg on the PATH.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// Film the real program into docs/preview.webp by playing niri to it for half a minute.
+// Usage: node art/paper/preview.mjs target/release/mewstep. Needs ffmpeg on the PATH.
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
-const root = join(import.meta.dirname, "../.."), theme = JSON.parse(readFileSync(join(root, "theme/kitten.json")));
-const pack = readFileSync(join(root, "theme/kitten.frames")), dir = mkdtempSync(join(tmpdir(), "mewstep-"));
-const STEP = 3; // ticks per picture: 20 per second
-const WIDTH = 680, HEIGHT = 310, BALL = [340, 165];
-// State, copy and how many ticks of a loop to show.
-const SCRIPT = [["sit", 0, 50], ["sit-run", 1], ["run", 0, 63], ["turn", 5], ["run", 0, 54], ["brake", 0], ["settle", 0], ["sit", 0, 30], ["sit-hug", 0], ["hug", 0, 96], ["hug-back", 0], ["back", 0, 120], ["back-sit", 1], ["sit", 0, 20], ["sit-pat", 0], ["pat", 0], ["unpat", 0], ["sit", 0, 60], ["sit-sleep", 0], ["sleep", 0, 150]];
-
-const shown = [];
-let mirror = false, at = 0;
-for (const [name, copy, ticks] of SCRIPT) {
-  const s = theme.states[name], hold = s.hold ?? 1, loops = s.then.go === name;
-  const length = loops ? ticks : s.count * hold;
-  for (let t = 0; t < length; t++) shown.push([s.first + copy * s.count + ((loops ? at : 0) + Math.floor(t / hold)) % s.count, mirror]);
-  if (s.flip) mirror = !mirror;
-  if (!loops) at = (s.then.at ?? 0) + (s.then.step ?? 0) * copy;
+const WIDTH = 560, HEIGHT = 300, FPS = 12, SIZE = 88, PAPER = [216, 210, 200];
+const TAU = Math.PI * 2, ease = (k) => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
+// Seconds, then where the pointer is during that part as a function of its progress.
+const PATH = [
+  [0.8, () => [90, 60]], [0.9, (k) => [90 + 330 * ease(k), 60 + 50 * ease(k)]], [1, () => [420, 110]],
+  [0.8, (k) => [420 - 290 * ease(k), 110 - 40 * ease(k)]], [0.4, () => [130, 70]],
+  [2.6, (k) => [240 - 110 * Math.cos(2 * TAU * k), 70 + 70 * Math.sin(2 * TAU * k)]],
+  [0.9, (k) => [130 + 110 * ease(k), 70]], [1.2, () => [240, 70]],
+  [2, (k) => [240 + 6 * Math.sin(k * 40), 70 + 4 * Math.cos(k * 31)]], [30, () => [240, 70]],
+];
+const EVENTS = [[8.2, "button"], ...Array.from({ length: 5 }, (_, i) => [10.8 + i * 0.35, "scroll"]), ...Array.from({ length: 24 }, (_, i) => [12.6 + i * 0.08, "scroll"])];
+const END = 28.5;
+function pointer(t) {
+  for (const [length, at] of PATH) { if (t < length) return at(t / length); t -= length; }
+  return [240, 70];
 }
-try {
-  const args = ["-delay", String((STEP * 100) / theme.fps), "-loop", "0", "-dispose", "previous"];
-  const made = new Set();
-  shown.filter((_, i) => i % STEP === 0).forEach(([i, flip]) => {
-    const file = join(dir, `${i}${flip ? "m" : ""}.png`);
-    if (!made.has(file)) {
-      made.add(file);
-      const [start, x, y] = theme.frames[i], raw = join(dir, "raw.png");
-      writeFileSync(raw, pack.subarray(start, theme.frames[i + 1]?.[0]));
-      const w = pack.readUInt32BE(start + 16), left = Math.round(BALL[0] - (flip ? w - x : x)), top = Math.round(BALL[1] - y);
-      execFileSync("magick", ["-size", `${WIDTH}x${HEIGHT}`, "xc:#d8d2c8", "(", raw, ...(flip ? ["-flop"] : []), ")", "-geometry", `${left < 0 ? "" : "+"}${left}${top < 0 ? "" : "+"}${top}`, "-composite", file]);
+
+const dir = mkdtempSync(join(tmpdir(), "mewstep-")), layers = new Map(), started = performance.now();
+const seconds = () => (performance.now() - started) / 1000;
+mkdirSync(join(dir, "mewstep")); writeFileSync(join(dir, "mewstep/size"), `${SIZE}\n`);
+const film = spawn("ffmpeg", ["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${WIDTH}x${HEIGHT}`, "-r", String(FPS), "-i", "-", "-c:v", "libwebp_anim", "-q:v", "18", "-compression_level", "6", "-loop", "0", resolve(import.meta.dirname, "../../docs/preview.webp")], { stdio: ["pipe", "inherit", "inherit"] });
+
+function picture([px, py]) {
+  const out = Buffer.alloc(WIDTH * HEIGHT * 3);
+  for (let i = 0; i < out.length; i++) out[i] = PAPER[i % 3];
+  for (const [, { image, pixels }] of [...layers].sort((a, b) => a[0] - b[0])) {
+    const left = Math.round(image.x + (image.anchor === "pointer" ? px : 0)), top = Math.round(image.y + (image.anchor === "pointer" ? py : 0));
+    for (let y = Math.max(0, -top); y < Math.min(image.height, HEIGHT - top); y++) for (let x = Math.max(0, -left); x < Math.min(image.width, WIDTH - left); x++) {
+      const from = (y * image.width + x) * 4, to = ((y + top) * WIDTH + x + left) * 3, rest = 1 - pixels[from + 3] / 255;
+      for (let c = 0; c < 3; c++) out[to + c] = Math.min(255, pixels[from + c] + out[to + c] * rest);
     }
-    args.push(file);
+  }
+  return out;
+}
+
+const server = createServer((kitten) => {
+  const say = (message) => kitten.write(`${JSON.stringify(message)}\n`);
+  const micros = () => Math.round(performance.now() * 1000);
+  let inbox = Buffer.alloc(0), last = [0, 0], shot = 0, event = 0, asked = false;
+  kitten.on("error", () => {});
+  kitten.on("data", (data) => {
+    inbox = Buffer.concat([inbox, data]);
+    for (let end; (end = inbox.indexOf(10)) >= 0;) {
+      const header = JSON.parse(inbox.subarray(0, end)), size = header.bytes ?? 0;
+      if (inbox.length < end + 1 + size) break;
+      if (header.image) layers.set(header.image.layer, { image: header.image, pixels: Buffer.from(inbox.subarray(end + 1, end + 1 + size)) });
+      if (header.frame) asked = true;
+      inbox = inbox.subarray(end + 1 + size);
+    }
   });
-  const film = join(dir, "film.gif");
-  execFileSync("magick", [...args, "+dither", "-colors", "48", film]);
-  // Small enough to keep in git.
-  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", film, "-vf", "fps=12,scale=480:-2:flags=lanczos", "-c:v", "libwebp_anim", "-q:v", "20", "-compression_level", "6", "-loop", "0", join(root, "docs/preview.webp")]);
-} finally { rmSync(dir, { recursive: true }); }
-console.log(`${Math.ceil(shown.length / STEP)} pictures`);
+  say({ hello: { protocol: 1 } }); say({ output: { scale: 1, refresh_us: 10000 } }); say({ look: { visible: true, shape: "default" } });
+  const clock = setInterval(() => {
+    const t = seconds(), at = pointer(t);
+    if (at[0] !== last[0] || at[1] !== last[1]) { say({ motion: { t: micros(), x: at[0], y: at[1], dx: at[0] - last[0], dy: at[1] - last[1] } }); last = at; }
+    for (; event < EVENTS.length && EVENTS[event][0] <= t; event++) say(EVENTS[event][1] === "button" ? { button: { t: micros(), code: 272, down: true } } : { scroll: { t: micros(), source: "wheel", x: 0, y: 15, x120: null, y120: 120 } });
+    if (asked) { asked = false; say({ frame: { t: micros(), next: micros() + 10000 } }); }
+    for (; shot < t * FPS; shot++) film.stdin.write(picture(at));
+    if (t > END) { clearInterval(clock); film.stdin.end(); kitten.destroy(); server.close(); }
+  }, 10);
+});
+server.listen(join(dir, "niri.companion"), () => {
+  spawn(resolve(process.argv[2]), ["run"], { env: { ...process.env, NIRI_SOCKET: join(dir, "niri.sock"), XDG_STATE_HOME: dir }, stdio: "inherit" });
+});
+film.on("close", () => rmSync(dir, { recursive: true }));

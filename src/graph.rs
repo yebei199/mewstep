@@ -4,20 +4,24 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::needle::Needle;
 use crate::{Result, ensure};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(tag = "if", rename_all = "lowercase", deny_unknown_fields)]
 pub enum When {
-    /// The pointer is moving and has covered this many pixels in one go.
+    /// The ball is rolling and has covered this many pixels in one go. With `about`, only if it
+    /// rolls away from the side the artwork faces.
     Move {
         travel: f64,
+        #[serde(default)]
+        about: bool,
     },
-    /// No motion for this long.
+    /// The ball has not moved for this long.
     Still {
         ms: u32,
     },
-    /// The pointer heads the other way.
+    /// The ball rolls the other way.
     Back,
     Press,
     Scroll,
@@ -41,6 +45,7 @@ pub struct Manifest {
     pub size: u8,
     pub density: f64,
     start: String,
+    pub needle: Needle,
     states: BTreeMap<String, RawState>,
     /// Byte offset of each PNG in the frame file, then its hotspot in image pixels.
     pub frames: Vec<(u64, f64, f64)>,
@@ -133,6 +138,7 @@ impl Manifest {
                 .all(|f| f.1.is_finite() && f.2.is_finite()),
             "invalid hotspot"
         );
+        self.needle.check(self.frames.len())?;
         let names: Vec<_> = self.states.keys().collect();
         let find = |name: &String| -> Result<usize> {
             names
@@ -151,7 +157,7 @@ impl Manifest {
                         rule.entries > 0,
                         "a rule of {name:?} has no entries"
                     );
-                    if let When::Move { travel } = rule.when {
+                    if let When::Move { travel, .. } = rule.when {
                         ensure!(
                             travel.is_finite(),
                             "invalid travel in {name:?}"
