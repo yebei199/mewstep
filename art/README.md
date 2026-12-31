@@ -41,8 +41,12 @@ can vary slightly by browser.
 
 Attach the new `theme/kitten.frames` to the next release, and put its address
 and hash into [flake.nix](../flake.nix). `nix hash file theme/kitten.frames`
-prints the hash. `node art/paper/preview.ts target/release/mewstep` renews the picture in the
-README.
+prints the hash.
+
+Run `node art/paper/preview.ts target/release/mewstep` with FFmpeg on the
+PATH to record `target/preview.webp`. Attach it to the matching GitHub release
+and update the preview links in the root, docs and docs/concept READMEs.
+Keep the animation out of Git just like the frame pack.
 
 ## The earlier Blender kitten
 

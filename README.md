@@ -1,3 +1,5 @@
+**If you have a cat, don’t let it get too close to the screen.** It’ll keep chasing the pointer, and you’ll never get your computer back.
+
 # Mewstep
 
 A small tuxedo kitten for [niri](https://github.com/niri-wm/niri), cut out of
@@ -6,7 +8,7 @@ little scarf swings on it, and a thread leads from there to a ball of yarn.
 Pull the ball away and the kitten chases it. Scroll and it hugs the ball, keep scrolling and it rolls over to juggle.
 Click to make it slap the ball, or leave it alone for a nap.
 
-![The kitten chases a ball of yarn tied to a scarf on a knitting needle, runs in circles, hugs the ball, juggles it and falls asleep](docs/preview.webp)
+![The kitten chases a ball of yarn tied to a scarf on a knitting needle, runs in circles, hugs the ball, juggles it and falls asleep](https://github.com/yebei199/mewstep/releases/download/v0.4.0/preview.webp)
 
 The thread has some slack, so the kitten sits still while you aim. It rests to
 the lower right of the point and leaves the target visible. It is 64 px tall

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Film the real program into docs/preview.webp by playing niri to it for half a minute.
+// Film the real program for the release preview by playing niri to it for half a minute.
 // Usage: node art/paper/preview.ts target/release/mewstep. Needs ffmpeg on the PATH.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,7 +37,7 @@ const PATH: [seconds: number, at: (k: number) => Point][] = [
   [0.4, () => [130, 70]],
   [
     2.6,
-    (k) => [240 - 110 * Math.cos(2 * TAU * k), 70 + 70 * Math.sin(2 * TAU * k)],
+    (k) => [240 - 110 * Math.cos(2 * TAU * k), 70 + 55 * Math.sin(2 * TAU * k)],
   ],
   [0.9, (k) => [130 + 110 * ease(k), 70]],
   [1.2, () => [240, 70]],
@@ -89,12 +89,12 @@ const film = spawn(
     '-c:v',
     'libwebp_anim',
     '-q:v',
-    '18',
+    '45',
     '-compression_level',
     '6',
     '-loop',
     '0',
-    resolve(import.meta.dirname, '../../docs/preview.webp'),
+    resolve(import.meta.dirname, '../../target/preview.webp'),
   ],
   { stdio: ['pipe', 'inherit', 'inherit'] },
 );
@@ -159,9 +159,14 @@ const server = createServer((kitten) => {
   say({ hello: { protocol: 1 } });
   say({ output: { scale: 1, refresh_us: 10000 } });
   say({ look: { visible: true, shape: 'default' } });
+  function recordUntil(t: number, at: Point) {
+    if (!layers.size) return;
+    for (; shot < t * FPS; shot++) film.stdin.write(picture(at));
+  }
   const clock = setInterval(() => {
     const t = seconds(),
-      at = pointer(t);
+      [x, y] = pointer(t),
+      at: Point = [x - 32, y]; // Leave room for the kitten to overshoot on the right.
     if (at[0] !== last[0] || at[1] !== last[1]) {
       say({
         motion: {
@@ -193,7 +198,7 @@ const server = createServer((kitten) => {
       asked = false;
       say({ frame: { t: micros(), next: micros() + 10000 } });
     }
-    for (; shot < t * FPS; shot++) film.stdin.write(picture(at));
+    recordUntil(t, at);
     if (t > END) {
       clearInterval(clock);
       film.stdin.end();
