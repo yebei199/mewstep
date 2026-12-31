@@ -21,12 +21,15 @@ const REPORTS: u32 = 4;
 /// Poses of the sitting kitten per second, and some patience.
 const POSES: usize = 30 + 3;
 const SECOND: Duration = Duration::from_secs(1);
+/// The kitten moves in steps of this length. Looking twice during one shows the same picture.
+const STEP: Duration = Duration::from_millis(4);
 
 /// What the kitten said.
 enum Said {
     Scene,
     Needle,
-    Ready,
+    /// It waits for the next refresh since then.
+    Ready(Instant),
 }
 
 /// The real program in front of an imitation of niri.
@@ -59,7 +62,7 @@ fn listen(stream: UnixStream) -> Receiver<Said> {
             let what = match header["image"]["layer"].as_u64() {
                 Some(0) => Said::Scene,
                 Some(_) => Said::Needle,
-                None => Said::Ready,
+                None => Said::Ready(Instant::now()),
             };
             if tell.send(what).is_err() {
                 return;
@@ -124,11 +127,21 @@ impl Stage {
         }
     }
 
-    /// Kilobytes that belong to the program alone. The rest is its file in the disk cache.
-    fn memory(&self) -> u64 {
+    /// Kilobytes in memory, and how many of them belong to the program alone. The rest is its
+    /// file in the disk cache.
+    fn memory(&self) -> (u64, u64) {
         let status =
-            fs::read_to_string(format!("/proc/{}/status", self.kitten.id()));
-        field(&status.unwrap(), "RssAnon:")
+            fs::read_to_string(format!("/proc/{}/status", self.kitten.id()))
+                .unwrap();
+        (field(&status, "VmRSS:"), field(&status, "RssAnon:"))
+    }
+
+    /// Wait until the kitten has shown itself.
+    fn appear(&self) {
+        while !matches!(
+            self.said.recv_timeout(SECOND * 5).unwrap(),
+            Said::Ready(_)
+        ) {}
     }
 
     /// What a time of leaving it alone costs, and how many messages arrive meanwhile.
@@ -146,30 +159,30 @@ impl Stage {
 
     /// Move the pointer without a pause and return the processor time for one refresh. After a
     /// second to set off and to read the frames of the run, each refresh has to show a new scene.
-    /// A busy computer makes them late, but does not change how long they take.
+    /// A step passes between two of them however late a busy computer makes either.
     fn run(&mut self, refreshes: u32) -> Duration {
-        let mut next = Instant::now();
         let mut before = self.cost().cpu;
         for i in 0..HERTZ + refreshes {
             if i == HERTZ {
                 before = self.cost().cpu;
             }
-            next = Instant::now().max(next + SECOND / HERTZ);
+            // It also draws by itself when a refresh is long in coming.
+            self.said.try_iter().count();
             self.say(json!({"frame": {}}));
             for _ in 0..REPORTS {
                 self.point();
                 sleep(SECOND / HERTZ / REPORTS);
             }
             let mut scenes = 0;
-            loop {
+            let ready = loop {
                 match self.said.recv_timeout(SECOND * 5).unwrap() {
                     Said::Scene => scenes += 1,
                     Said::Needle => {}
-                    Said::Ready => break,
+                    Said::Ready(at) => break at,
                 }
-            }
+            };
             assert!(scenes > 0 || i < HERTZ, "refresh {i} showed nothing new");
-            sleep(next.saturating_duration_since(Instant::now()));
+            sleep((ready + STEP).saturating_duration_since(Instant::now()));
         }
         (self.cost().cpu - before) / refreshes
     }
@@ -198,6 +211,11 @@ fn field(status: &str, name: &str) -> u64 {
 fn the_kitten_keeps_up_and_costs_little() {
     for (scale, share) in [(1, 0.5), (2, 1.)] {
         let mut stage = Stage::new("run", scale);
+        stage.appear();
+        let (start, _) = stage.memory();
+        println!("scale {scale}, just started: {start} kB");
+        assert!(start < 6 * 1024, "{start} kB: are all frames in memory?");
+
         let each = stage.run(HERTZ * 4);
         let most = 1. / each.as_secs_f64();
         println!(
@@ -219,8 +237,8 @@ fn the_kitten_keeps_up_and_costs_little() {
         sleep(SECOND / 4);
         let (cost, messages) = stage.watch(SECOND);
         assert_eq!((messages, cost.wakes), (0, 0), "a hidden kitten sleeps");
-        let memory = stage.memory();
-        println!("scale {scale}: {memory} kB of its own");
-        assert!(memory < 4096, "{memory} kB");
+        let (all, own) = stage.memory();
+        println!("scale {scale}, at the end: {all} kB, {own} of its own");
+        assert!(own < 4 * 1024, "{own} kB of its own");
     }
 }

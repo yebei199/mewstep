@@ -19,12 +19,16 @@ pub struct Theme {
     density: f64,
     frames: Vec<Frame>,
     pack: Cow<'static, [u8]>,
-    decoded: Option<(usize, Vec<u8>)>,
+    decoded: Option<(usize, Image)>,
 }
 struct Frame {
     bytes: (usize, usize),
-    size: (u32, u32),
     hotspot: (f64, f64),
+}
+/// Premultiplied RGBA.
+struct Image {
+    size: (u32, u32),
+    pixels: Vec<u8>,
 }
 
 /// Premultiplied RGBA. The position is that of the top left corner next to the hotspot, in
@@ -84,7 +88,8 @@ impl Picture {
 }
 
 impl Theme {
-    /// The kitten in this binary.
+    /// The kitten in this binary. The tests have checked its images. Looking at them here would
+    /// bring all of them into memory, and most are never shown.
     pub fn builtin() -> Result<Self> {
         Self::new(
             include_bytes!("../theme/kitten.json"),
@@ -96,7 +101,19 @@ impl Theme {
     pub fn read(path: &Path) -> Result<Self> {
         let manifest = std::fs::read(path)?;
         let pack = std::fs::read(path.with_extension("frames"))?;
-        Self::new(&manifest, Cow::Owned(pack))
+        let theme = Self::new(&manifest, Cow::Owned(pack))?;
+        theme.check()?;
+        Ok(theme)
+    }
+
+    /// Whether every frame is an image of a sensible size. The headers are enough here. Decoding
+    /// every image would delay the start.
+    pub fn check(&self) -> Result<()> {
+        for (i, frame) in self.frames.iter().enumerate() {
+            self.open(frame)
+                .map_err(|err| format!("frame {i}: {err}"))?;
+        }
+        Ok(())
     }
 
     pub fn new(manifest: &[u8], pack: Cow<'static, [u8]>) -> Result<Self> {
@@ -110,17 +127,8 @@ impl Theme {
                 start < end && end <= pack.len() as u64,
                 "frame {i} lies outside the file"
             );
-            let bytes = (start as usize, end as usize);
-            // The header is enough here. Decoding every image would delay the start.
-            let size = png::Decoder::new(Cursor::new(&pack[bytes.0..bytes.1]))
-                .read_info()
-                .map_err(|err| format!("frame {i}: {err}"))?
-                .info()
-                .size();
-            ensure!(size.0 <= SIDE && size.1 <= SIDE, "frame {i} is too large");
             frames.push(Frame {
-                bytes,
-                size,
+                bytes: (start as usize, end as usize),
                 hotspot: (x, y),
             });
         }
@@ -135,29 +143,38 @@ impl Theme {
         })
     }
 
-    /// Premultiplied RGBA.
-    fn decode(&self, frame: &Frame) -> Result<Vec<u8>> {
+    fn open(&self, frame: &Frame) -> Result<png::Reader<Cursor<&[u8]>>> {
         let data = &self.pack[frame.bytes.0..frame.bytes.1];
         let mut decoder = png::Decoder::new(Cursor::new(data));
         decoder.set_transformations(
             png::Transformations::ALPHA | png::Transformations::STRIP_16,
         );
-        let mut reader = decoder.read_info()?;
+        let reader = decoder.read_info()?;
+        let (width, height) = reader.info().size();
+        ensure!(width <= SIDE && height <= SIDE, "the image is too large");
+        Ok(reader)
+    }
+
+    fn decode(&self, frame: &Frame) -> Result<Image> {
+        let mut reader = self.open(frame)?;
         ensure!(
             reader.output_color_type()
                 == (png::ColorType::Rgba, png::BitDepth::Eight),
             "expected a color image"
         );
-        let size = reader.output_buffer_size().ok_or("frame too large")?;
-        let mut rgba = vec![0; size];
-        reader.next_frame(&mut rgba)?;
-        for pixel in rgba.as_chunks_mut::<4>().0 {
+        let bytes = reader.output_buffer_size().ok_or("frame too large")?;
+        let mut pixels = vec![0; bytes];
+        reader.next_frame(&mut pixels)?;
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = u16::from(pixel[3]);
             for channel in &mut pixel[..3] {
                 *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
             }
         }
-        Ok(rgba)
+        Ok(Image {
+            size: reader.info().size(),
+            pixels,
+        })
     }
 
     /// Draw a pose `zoom` times its nominal size with `scale` pixels per logical pixel.
@@ -168,13 +185,16 @@ impl Theme {
         scale: i32,
     ) -> Result<Picture> {
         let frame = &self.frames[pose.frame];
-        let pixels = match self.decoded.take() {
-            Some((shown, pixels)) if shown == pose.frame => pixels,
+        let image = match self.decoded.take() {
+            Some((shown, image)) if shown == pose.frame => image,
             _ => self.decode(frame)?,
         };
-        let picture = Placement::new(pose, zoom / self.density)
-            .draw(frame, &pixels, scale);
-        self.decoded = Some((pose.frame, pixels));
+        let picture = Placement::new(pose, zoom / self.density).draw(
+            &image,
+            frame.hotspot,
+            scale,
+        );
+        self.decoded = Some((pose.frame, image));
         Ok(picture)
     }
 }
@@ -213,8 +233,7 @@ impl Placement {
     }
 
     /// The covered area in logical pixels: left, top, right and bottom.
-    fn bounds(&self, frame: &Frame) -> [i32; 4] {
-        let ((w, h), (x, y)) = (frame.size, frame.hotspot);
+    fn bounds(&self, (w, h): (u32, u32), (x, y): (f64, f64)) -> [i32; 4] {
         let (right, bottom) = (f64::from(w) - x, f64::from(h) - y);
         let [sx, sy] = self.shift;
         let (mut min, mut max) = ((sx, sy), (sx, sy));
@@ -228,8 +247,8 @@ impl Placement {
             .map(|v| v as i32)
     }
 
-    fn draw(&self, frame: &Frame, src: &[u8], scale: i32) -> Picture {
-        let [left, top, right, bottom] = self.bounds(frame);
+    fn draw(&self, image: &Image, hotspot: (f64, f64), scale: i32) -> Picture {
+        let [left, top, right, bottom] = self.bounds(image.size, hotspot);
         let (width, height) = ((right - left) * scale, (bottom - top) * scale);
         let mut pixels = vec![0; (width * height * 4) as usize];
         let step = 1. / (self.zoom * f64::from(scale));
@@ -246,9 +265,9 @@ impl Placement {
                 for tx in taps {
                     let x = self.flip * (column + tx) * step;
                     let y = (row + ty) * step;
-                    let u = x * self.cos + y * self.sin + frame.hotspot.0;
-                    let v = y * self.cos - x * self.sin + frame.hotspot.1;
-                    tap(src, frame.size, u, v, &mut sum);
+                    let u = x * self.cos + y * self.sin + hotspot.0;
+                    let v = y * self.cos - x * self.sin + hotspot.1;
+                    tap(image, u, v, &mut sum);
                 }
             }
             for (out, value) in out.iter_mut().zip(sum) {
@@ -266,7 +285,8 @@ impl Placement {
 }
 
 /// Add the bilinear sample at (u, v). Outside the image everything is transparent.
-fn tap(src: &[u8], (w, h): (u32, u32), u: f64, v: f64, sum: &mut [f32; 4]) {
+fn tap(image: &Image, u: f64, v: f64, sum: &mut [f32; 4]) {
+    let (w, h) = image.size;
     let (u, v) = (u - 0.5, v - 0.5);
     let (left, top) = (u.floor(), v.floor());
     let (fx, fy) = ((u - left) as f32, (v - top) as f32);
@@ -278,7 +298,7 @@ fn tap(src: &[u8], (w, h): (u32, u32), u: f64, v: f64, sum: &mut [f32; 4]) {
         for (x, wx) in [(left, 1. - fx), (left + 1, fx)] {
             if inside(x, y) {
                 let at = (y as usize * w as usize + x as usize) * 4;
-                for (s, p) in sum.iter_mut().zip(&src[at..at + 4]) {
+                for (s, p) in sum.iter_mut().zip(&image.pixels[at..at + 4]) {
                     *s += wx * wy * f32::from(*p);
                 }
             }

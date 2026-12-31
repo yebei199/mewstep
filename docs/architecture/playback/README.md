@@ -44,7 +44,8 @@ imitation of a 240 Hz screen and a mouse that never rests. A refresh lasts
 | Pictures per second while it sits | 30 | 33 |
 | Processor while it sits | 1.5 %, 2.6 % at scale 2 | 5 % |
 | Wake-ups while the pointer is hidden | None | None |
-| Memory of its own | 1.4 MB | 4 MB |
+| Memory at the start | 4 MB | 6 MB |
+| Memory of its own, at the end | 1.4 MB | 4 MB |
 
 CI runs it on every push and shows the numbers in the summary of the run. It
 counts processor time rather than time on the clock, so a busy computer does
@@ -55,8 +56,11 @@ that doubles, not one that grows by a tenth.
 cargo test --release --test speed -- --nocapture
 ```
 
-The process holds 17 MB, of which 14 MB are the program file with its frames,
-shared with the disk cache. It sleeps while the pointer is hidden.
+The frames are 14 MB of the program file, and the system reads each when it is
+first shown. The process starts with 4 MB and holds 8 MB after a minute of
+running and resting. Once every pose has been shown it holds 17 MB. The system
+can take back all but its own 1.4 MB at any time. The kitten sleeps while the
+pointer is hidden.
 
 [Player tests](../../../src/tests.rs) ·
 [Seam tests](../../../art/paper/clips.test.ts) ·

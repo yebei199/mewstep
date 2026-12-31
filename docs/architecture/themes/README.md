@@ -31,7 +31,8 @@ a second. The hotspot is 12 pixels from the left and top of each image.
 
 Images can have different sizes, up to 1024 pixels a side. Trim them: the
 hotspot keeps them aligned. They stay compressed in memory and are decoded
-when shown.
+when shown. A theme from a file is read whole, and one damaged image stops the
+start. The built-in one is read as it is shown, and the tests check its images.
 
 ## React to the pointer
 

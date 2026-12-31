@@ -24,7 +24,10 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 fn theme(manifest: Value, images: &[Vec<u8>]) -> Result<Theme> {
-    Theme::new(manifest.to_string().as_bytes(), Cow::Owned(images.concat()))
+    let manifest = manifest.to_string();
+    let theme = Theme::new(manifest.as_bytes(), Cow::Owned(images.concat()))?;
+    theme.check()?;
+    Ok(theme)
 }
 
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -387,6 +390,7 @@ fn the_next_pose_is_announced_exactly_when_it_appears() {
 #[test]
 fn the_shipped_kitten_answers_every_input() {
     let theme = Theme::builtin().unwrap();
+    theme.check().unwrap();
     let states = &theme.graph.states;
     let has = |test: fn(&When) -> bool| {
         states.iter().flat_map(|s| &s.on).any(|r| test(&r.when))
