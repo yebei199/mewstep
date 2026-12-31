@@ -12,3 +12,8 @@ serde_json = "1"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# Measures time, so it needs a release build and runs only when asked for by name.
+[[test]]
+name = "speed"
+test = false

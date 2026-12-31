@@ -2,6 +2,8 @@
 
 # Mewstep
 
+[![CI](https://github.com/yebei199/mewstep/actions/workflows/ci.yml/badge.svg)](https://github.com/yebei199/mewstep/actions/workflows/ci.yml)
+
 A small tuxedo kitten for [niri](https://github.com/niri-wm/niri), cut out of
 paper. The pointer is a knitting needle, and its point is where you click. A
 little scarf swings on it, and a thread leads from there to a ball of yarn.

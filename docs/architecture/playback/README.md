@@ -33,6 +33,28 @@ per second, in percent of one CPU core:
 | Sitting | 1 % | 1 % |
 | Running in circles without a pause | 9 % | 5 % |
 
+[The speed test](../../../tests/speed.rs) runs the release build in front of an
+imitation of a 240 Hz screen and a mouse that never rests. A refresh lasts
+4.2 ms there. On a 2025 desktop:
+
+| | Measured | Limit of the test |
+| --- | --- | --- |
+| Refreshes with a new picture while it runs | All | All |
+| Processor time for each | 1.0 ms, 1.9 ms at scale 2 | 2.1 ms, 4.2 ms at scale 2 |
+| Pictures per second while it sits | 30 | 33 |
+| Processor while it sits | 1.5 %, 2.6 % at scale 2 | 5 % |
+| Wake-ups while the pointer is hidden | None | None |
+| Memory of its own | 1.4 MB | 4 MB |
+
+CI runs it on every push and shows the numbers in the summary of the run. It
+counts processor time rather than time on the clock, so a busy computer does
+not fail it. The limits leave room for slower processors, so they catch work
+that doubles, not one that grows by a tenth.
+
+```sh
+cargo test --release --test speed -- --nocapture
+```
+
 The process holds 17 MB, of which 14 MB are the program file with its frames,
 shared with the disk cache. It sleeps while the pointer is hidden.
 

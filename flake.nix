@@ -57,6 +57,8 @@
         in
         {
           default = compositor;
+          # For a build without Nix, and for CI.
+          frames = frames nixpkgs.legacyPackages.${system};
           mewstep = nixpkgs.legacyPackages.${system}.rustPlatform.buildRustPackage {
             pname = "mewstep";
             version = "0.4.0";
