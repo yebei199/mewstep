@@ -1,39 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Composite the Ink artwork on the projected skull before encoding the atlas.
 import {
+  copyFileSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   renameSync,
   writeFileSync,
-  copyFileSync,
 } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import type { Mode, Spec } from './acting.ts';
+import { compile, launch } from './browser.ts';
+import type { Skull } from './expression.ts';
+
 const here = import.meta.dirname;
 const src = resolve(here, '../target/kit/layers');
 const dest = resolve(here, '../target/ink/acting');
-const runner = pathToFileURL(resolve(process.argv[2], 'index.mjs'));
-const { chromium } = await import(runner.href);
+const code = compile();
 const sample = process.argv.includes('--sample');
 const hd = join(dest, 'large');
 const dirs = [dest, hd, join(dest, 'body'), join(hd, 'body')];
 for (const dir of dirs) mkdirSync(dir, { recursive: true });
-const tracks = {};
+const tracks: Record<string, number[][]> = {};
 const pages = readdirSync(src).filter((n) => n.endsWith('.png'));
-const browser = await chromium.launch({
-  headless: true,
-  executablePath: process.env.CHROME,
-  args: ['--ozone-platform=headless', '--disable-background-networking'],
-});
+const browser = await launch(['--ozone-platform=headless']);
 try {
   const page = await browser.newPage();
   await page.route('**/*', (route) => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!name)
-      return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' });
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html>',
+      });
     if (['face.js', 'expression.js', 'portrait.js'].includes(name))
-      return route.fulfill({ path: join(here, name) });
+      return route.fulfill({ path: join(code, name) });
     if (pages.includes(name)) return route.fulfill({ path: join(src, name) });
     return route.abort();
   });
@@ -50,7 +51,9 @@ try {
       ]
     : pages) {
     const key = file.slice(0, -4);
-    const poses = JSON.parse(readFileSync(join(src, key + '.json')));
+    const poses = JSON.parse(
+      readFileSync(join(src, key + '.json'), 'utf8'),
+    ) as Skull[];
     tracks[key] = poses.map((p) => p.map((v) => +v.toFixed(5)));
     const images = await page.evaluate(
       async ({ file, poses }) => {
@@ -63,20 +66,32 @@ try {
         canvas.width = body.width;
         canvas.height = body.height;
         const c = canvas.getContext('2d');
+        if (!c) throw Error('No 2D canvas');
         c.drawImage(body, 0, 0);
         function encode() {
           const out = document.createElement('canvas');
           out.width = canvas.width / 2;
           out.height = canvas.height / 2;
           const ctx = out.getContext('2d');
+          if (!ctx) throw Error('No 2D canvas');
           ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(canvas, 0, 0, out.width, out.height);
-          return [out, canvas].map((image) => image.toDataURL('image/webp', 0.98));
+          return [out, canvas].map((image) =>
+            image.toDataURL('image/webp', 0.98),
+          );
         }
         const bases = encode();
-        const action = ['pivot', 'idle', 'lie', 'sleep', 'tap', 'sit', 'run'].find(
-          (a) => file.startsWith(a),
-        );
+        const modes: Mode[] = [
+          'pivot',
+          'idle',
+          'lie',
+          'sleep',
+          'tap',
+          'sit',
+          'run',
+        ];
+        const action = modes.find((a) => file.startsWith(a));
+        if (!action) throw Error('Unknown sheet ' + file);
         poses.forEach((pose, i) => {
           if (pose[0] < 0 || pose[0] > 1 || pose[1] < 0 || pose[1] > 1)
             throw Error('Invalid skull projection ' + file);
@@ -98,7 +113,9 @@ try {
     }
   }
   if (!sample) {
-    const spec = JSON.parse(readFileSync(join(src, 'clips.json')));
+    const spec = JSON.parse(
+      readFileSync(join(src, 'clips.json'), 'utf8'),
+    ) as Spec & { size: number };
     writeFileSync(
       join(hd, 'clips.json'),
       JSON.stringify({ ...spec, size: spec.size * 2 }),
@@ -116,11 +133,14 @@ try {
     for (const name of [
       'face.js',
       'expression.js',
-      'acting.mjs',
+      'acting.js',
       'portrait.js',
-      'portrait.html',
+      'player.js',
+      'gallery.js',
+      'page.js',
     ])
-      copyFileSync(join(here, name), join(dest, name));
+      copyFileSync(join(code, name), join(dest, name));
+    copyFileSync(join(here, 'portrait.html'), join(dest, 'portrait.html'));
     copyFileSync(join(here, 'cel.html'), join(dest, 'index.html'));
   }
 } finally {

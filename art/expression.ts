@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { portrait } from './portrait.js';
+import type { Attention, Mode } from './acting.ts';
+import { portrait } from './portrait.ts';
+
+/** The projected skull in one frame. Position is a share of the tile. */
+export type Skull = [
+  x: number,
+  y: number,
+  heading: number,
+  roll: number,
+  blink: number,
+  angle: number,
+];
 const { sin, cos, max, min, PI } = Math;
-const ease = (x) => {
+const ease = (x: number) => {
   const a = max(0, min(1, x));
   return a * a * (3 - 2 * a);
 };
@@ -9,17 +20,30 @@ const tuft = new Path2D(
   'M-8 -3 Q0 -7 8 -3 L9 5 L6 4 Q6 9 4 10 L4 8 Q2 11 0 14 Q-3 11 -4 7 L-5 9 L-6 4 L-9 6Z',
 );
 
+const seated: Mode[] = ['idle', 'lie', 'sleep', 'tap'];
+/** From 0, up, to 1, lying down. */
+function resting(action: Mode, phase: number) {
+  if (action === 'sleep') return 1;
+  return action === 'lie' ? phase : 0;
+}
+
 // The offline sheets and interactive player use the same head attachment and eyelids.
-export function express(c, pose, action, phase, attention = {}) {
+export function express(
+  c: CanvasRenderingContext2D,
+  pose: Skull,
+  action: Mode,
+  phase: number,
+  attention: Partial<Attention> & { dark?: boolean } = {},
+) {
   const [x, y, heading, roll, blink, angle] = pose;
   const yaw = angle + heading;
   const side = Math.sign(angle);
-  const rest = action === 'sleep' ? 1 : action === 'lie' ? phase : 0;
+  const rest = resting(action, phase);
   const droop = ease((rest - 0.28) / 0.72);
-  const seated =
-    action === 'idle' || action === 'lie' || action === 'sleep' || action === 'tap';
   const reach = action === 'tap' ? sin(phase * PI) ** 2 : 0;
-  const glance = seated ? (attention.look ?? 0) * (1 - droop) : 0;
+  const glance = seated.includes(action)
+    ? (attention.look ?? 0) * (1 - droop)
+    : 0;
   const gaze = yaw - 0.32 * sin(yaw) + glance - side * 0.16 * droop;
   const curious = attention.interest ?? 0.65;
   const tilt =
@@ -56,7 +80,7 @@ export function express(c, pose, action, phase, attention = {}) {
   portrait(c, [0, 0], {
     gaze,
     tilt,
-    dark: attention.dark,
+    dark: attention.dark ?? false,
     sleep: droop,
     interest: (1 - close) * curious,
     blink: max(attention.blink ?? blink, close),

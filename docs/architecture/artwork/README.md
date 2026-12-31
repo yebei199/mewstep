@@ -2,11 +2,13 @@
 
 | Stage | Source | Result |
 | --- | --- | --- |
-| Poses | [poses.js](../../../art/paper/poses.js), [run-keys.js](../../../art/paper/run-keys.js) | Joints, thickness, paws and chest for each key pose |
-| Movement | [clips.js](../../../art/paper/clips.js) | Numbered frames, bridges between states and the state graph |
-| Drawing | [draw.js](../../../art/paper/draw.js) | One picture per frame |
-| Needle | [needle.js](../../../art/paper/needle.js) | The last 73 frames, one for each swing of the scarf |
-| Packaging | [pack.mjs](../../../art/paper/pack.mjs) | [Manifest](../../../theme/kitten.json) and `theme/kitten.frames` |
+| Joints | [skeleton.ts](../../../art/paper/skeleton.ts) | Names, counts and types shared by the stages below |
+| Poses | [poses.ts](../../../art/paper/poses.ts), [run-keys.ts](../../../art/paper/run-keys.ts) | Joints, thickness, paws and chest for each key pose |
+| Movement | [clips.ts](../../../art/paper/clips.ts) | Numbered frames, bridges between states and the state graph |
+| Drawing | [draw.ts](../../../art/paper/draw.ts) | One picture per frame |
+| Needle | [needle.ts](../../../art/paper/needle.ts) | The last 73 frames, one for each swing of the scarf |
+| Trimming | [sheet.ts](../../../art/paper/sheet.ts) | Each frame cut to its visible part, in the browser |
+| Packaging | [pack.ts](../../../art/paper/pack.ts) | [Manifest](../../../theme/kitten.json) and `theme/kitten.frames` |
 
 All limbs are swept along their joints into one skin, whose seams are then
 rounded. A limb in front leaves a slim cream gap, made by shifting its own

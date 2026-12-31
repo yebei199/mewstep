@@ -1,7 +1,7 @@
 # Playback
 
 The [manifest](../../../theme/kitten.json) is generated from the table in
-[clips.js](../../../art/paper/clips.js). The [player](../../../src/playback.rs)
+[clips.ts](../../../art/paper/clips.ts). The [player](../../../src/playback.rs)
 runs it at 120 ticks per second.
 
 | State | Shows | Leaves for |
@@ -37,7 +37,7 @@ The process holds 17 MB, of which 14 MB are the program file with its frames,
 shared with the disk cache. It sleeps while the pointer is hidden.
 
 [Player tests](../../../src/tests.rs) ·
-[Seam tests](../../../art/paper/clips.test.mjs) ·
+[Seam tests](../../../art/paper/clips.test.ts) ·
 [Frame tests](../../../tests/theme.rs) ·
 [Clock decision](../../adr/playback/clock.md) ·
 [Graph decision](../../adr/themes/state-graph.md)

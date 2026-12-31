@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Acting } from './acting.mjs';
-const spec = {
+import type { Mode, Spec } from './acting.ts';
+import { Acting } from './acting.ts';
+
+const spec: Spec = {
   frames: { run: 48, idle: 192, tap: 64, sit: 64, lie: 104, sleep: 96 },
   angles: 20,
   pivot: 32,
   entries: 8,
   fps: 120,
 };
-function simulate(hz) {
+function simulate(hz: number) {
   const cat = new Acting(spec, 200, 200, 112);
-  const sequence = [];
-  function play(seconds) {
+  const sequence: Mode[] = [];
+  function play(seconds: number) {
     for (let i = 0; i < Math.round(seconds * hz); i++) {
       const { id } = cat.step(1 / hz, 112);
       assert.ok(
-        id >= 0 && id < (cat.mode === 'pivot' ? spec.pivot : spec.frames[cat.mode]),
+        id >= 0 &&
+          id < (cat.mode === 'pivot' ? spec.pivot : spec.frames[cat.mode]),
       );
       if (sequence.at(-1) !== cat.mode) sequence.push(cat.mode);
     }

@@ -1,0 +1,20 @@
+{
+  "node:@types/node": {
+    "version": "26.6.12",
+    "verdict": "upgrade",
+    "reason": "用户 2026-12-31 定：升到最新，本机 Node 也升到 26",
+    "date": "2026-12-31"
+  },
+  "node:playwright-core": {
+    "version": "1.66.1",
+    "verdict": "upgrade",
+    "reason": "用户 2026-12-31 定：兼容小版本一起升",
+    "date": "2026-12-31"
+  },
+  "rust:serde_json": {
+    "version": "1.0.158",
+    "verdict": "upgrade",
+    "reason": "用户 2026-12-31 定：兼容小版本一起升",
+    "date": "2026-12-31"
+  }
+}

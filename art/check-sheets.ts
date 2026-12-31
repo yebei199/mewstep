@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Validate the delivered WebP alpha, including all pivot entry phases.
+
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import type { Action, Spec } from './acting.ts';
+
 const dir = new URL(
   '../target/ink/' + (process.argv[2] ?? 'acting') + '/',
   import.meta.url,
 );
 const { size, angles, frames, pivot, entries, fps } = JSON.parse(
-  readFileSync(new URL('clips.json', dir)),
-);
+  readFileSync(new URL('clips.json', dir), 'utf8'),
+) as Spec & { size: number };
 assert.equal(fps, 120);
 let total = 0;
-function check(name, count) {
+function check(name: string, count: number) {
   const file = fileURLToPath(new URL(name + '.webp', dir));
   const alpha = execFileSync(
     'magick',
@@ -37,7 +40,9 @@ function check(name, count) {
 }
 for (let i = -angles; i <= angles; i++) check('run' + i, frames.run);
 for (const sign of [-1, 1]) {
-  for (const action of Object.keys(frames).filter((a) => a !== 'run'))
+  for (const action of (Object.keys(frames) as Action[]).filter(
+    (a) => a !== 'run',
+  ))
     check(action + (sign * angles) / 2, frames[action]);
   for (let i = 0; i < entries; i++)
     check('pivot' + sign + '_' + (i * frames.run) / entries, pivot);
