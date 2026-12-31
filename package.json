@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test art/acting.test.ts art/paper/clips.test.ts"
+    "test": "node --test art/paper/clips.test.ts"
   },
   "dependencies": {
     "playwright-core": "1.66.1"

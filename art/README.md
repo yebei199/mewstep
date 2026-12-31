@@ -44,60 +44,8 @@ and hash into [flake.nix](../flake.nix). `nix hash file theme/kitten.frames`
 prints the hash. `node art/paper/preview.ts target/release/mewstep` renews the picture in the
 README.
 
-# The earlier Blender kitten
+## The earlier Blender kitten
 
-Version 0.2.0 shipped a kitten built from `kit.py`, with Blender's bundled
-Rigify cat metarig, and a flat face drawn by `portrait.ts`. Its sources are
-still here. They no longer produce the theme.
-
-## What the Blender file contains
-
-`blender -b --factory-startup --python-exit-code 1 -P art/kit.py` requires
-only Blender 5.3 with Rigify. It creates the `Tuxedo` mesh, the `Kit` armature,
-the `Focus` target, materials, a blink shape key and a studio camera.
-The file is generated locally and is excluded from Git. Save manual edits
-under another name before running the generator again.
-
-| Frames at 120 fps | Action                |
-| ----------------- | --------------------- |
-| 1–48              | Run                   |
-| 49–112            | Sit down              |
-| 113–304           | Look around and blink |
-| 305–368           | Bat a paw             |
-| 369–472           | Lie down              |
-| 473–568           | Sleep                 |
-
-The preview uses the sleep frames at a slower pace. Direction changes
-are rendered separately in [sheets.py](sheets.py). The flat rendering
-pass leaves the 3D head out of the body layer and records its pose.
-[expression.ts](expression.ts) attaches the drawn head from
-[portrait.ts](portrait.ts) to that pose. Rendering the Blender scene
-alone shows the underlying 3D design.
-
-## Rebuild its atlas
-
-Use Blender 5.3 with Rigify and a working EEVEE renderer, ImageMagick 7,
-Node.js 26 and a local Chromium browser. Run these commands
-from the repository root. Set CHROME to your browser executable first.
-
-```sh
-export CHROME=/usr/bin/chromium
-npm ci
-blender -b --factory-startup --python-exit-code 1 -P art/kit.py
-blender -b --factory-startup --python-exit-code 1 -P art/check-kit.py
-blender -b --factory-startup --python-exit-code 1 -P art/sheets.py
-node art/finish.ts
-node art/check-sheets.ts
-node art/check-sheets.ts acting/large
-node art/native.ts
-```
-
-The scripts regenerate `target/kit/kit.blend`, render the intermediate
-layers and build a browser player in `target/ink/acting/`. Serve that
-directory through a local HTTP server to try it. The final export writes
-`theme/kitten.png`, which nothing reads any more. Save manual edits elsewhere
-before regenerating.
-Rasterization and palette selection can vary by renderer and version.
-
-The scripts use Blender and Chromium locally. They require no external
-character model, texture pack, credentials or remote service.
+Version 0.2.0 shipped a kitten rendered from a Blender model. Its sources left
+the repository on 2026-12-31. [The last commit that has them](https://github.com/yebei199/mewstep/tree/c276d659fdf9660b14cde68383861b69bbbdf4d0/art)
+also has the instructions to rebuild it.

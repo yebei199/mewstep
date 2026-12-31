@@ -8,7 +8,7 @@
 
 These AI-assisted studies predate the cursor. The sheet preserves the
 original 1672 × 941 canvas in WebP. The gallery collects alternate views
-of the coat, paws and tail. The Blender build uses neither image as a texture.
+of the coat, paws and tail. The Blender build of version 0.2.0 used neither image as a texture.
 
 ## First cursor sketch
 
@@ -37,8 +37,9 @@ that looked like a frown at small sizes.
 ![Native frames showing the kitten waking, turning, batting and settling down](../preview.webp)
 
 The two AI-assisted cursor sketches document the design process.
-The [artwork pipeline](../../art/README.md) generates the shipped frames
-from the Blender rig and drawn portrait. It does not read these images.
+The kitten of version 0.2.0 came from a Blender rig and a drawn portrait. The
+[artwork pipeline](../../art/README.md) now draws it from joints in code. Neither
+reads these images.
 
 ## External references
 

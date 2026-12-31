@@ -1,12 +1,4 @@
 {
-  "entry": [
-    "art/paper/pack.ts",
-    "art/paper/preview.ts",
-    "art/finish.ts",
-    "art/native.ts",
-    "art/check-sheets.ts",
-    "art/player.ts",
-    "art/gallery.ts"
-  ],
-  "ignoreBinaries": ["pngquant", "ffmpeg", "magick"]
+  "entry": ["art/paper/pack.ts", "art/paper/preview.ts"],
+  "ignoreBinaries": ["pngquant", "ffmpeg"]
 }

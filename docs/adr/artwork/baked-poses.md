@@ -1,6 +1,7 @@
 # Bake a rigged body and draw the face separately
 
-**Replaced by [the jointed paper kitten](paper-joints.md) on 2026-12-30.**
+**Replaced by [the jointed paper kitten](paper-joints.md) on 2026-12-30.
+The sources described here are [in the history](https://github.com/yebei199/mewstep/tree/c276d659fdf9660b14cde68383861b69bbbdf4d0/art).**
 
 The [early long-haired design](../../concept/unicat-sheet.webp) reads well at
 portrait size. At cursor size the paws overlap, the whiskers disappear
