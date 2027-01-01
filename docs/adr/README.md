@@ -9,7 +9,6 @@ behavior and the [change log](../changelog/README.md) for verification.
 | Pointer | [Let niri draw the cursor at the original hotspot](pointer/compositor.md) | Implemented |
 | Pointer | [Run the kitten outside the compositor](pointer/companion.md) | Implemented |
 | Pointer | [Point with a needle and let the kitten follow](pointer/needle.md) | Implemented |
-| Pointer | [Turn faint while somebody types](pointer/typing.md) | Implemented |
 | Artwork | [Draw a jointed paper kitten in code](artwork/paper-joints.md) | Implemented |
 | Artwork | [Bake a rigged body and draw the face separately](artwork/baked-poses.md) | Replaced in 0.3.0 |
 | Playback | [Sample motion on an absolute clock](playback/clock.md) | Implemented |

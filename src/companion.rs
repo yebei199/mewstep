@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::chase::{Chase, needle_zoom};
-use crate::fade::Fade;
 use crate::playback::{Input, Player};
 use crate::theme::{Picture, Pose, Theme};
 use crate::trail::Trail;
@@ -59,7 +58,6 @@ pub struct Companion {
     /// The next picture has to wait until then.
     due: Option<Instant>,
     trail: Trail,
-    fade: Fade,
     /// What is on the screen.
     shown: Shown,
 }
@@ -68,18 +66,8 @@ pub struct Companion {
 /// a refresh between two pictures would tear them apart.
 #[derive(Default)]
 struct Shown {
-    scene: Option<Scene>,
+    scene: Option<(Vec<[i64; 2]>, Pose, u32, i32)>,
     needle: Option<(usize, u32, i32)>,
-}
-
-/// All that the picture of yarn and kitten depends on.
-#[derive(PartialEq)]
-struct Scene {
-    yarn: Vec<[i64; 2]>,
-    pose: Pose,
-    size: u32,
-    scale: i32,
-    alpha: u8,
 }
 
 /// The layers of niri. The needle is on top.
@@ -115,7 +103,6 @@ impl Companion {
             pace: None,
             due: None,
             trail: Trail::default(),
-            fade: Fade::default(),
             shown: Shown::default(),
         }
     }
@@ -184,11 +171,6 @@ impl Companion {
             self.due = None;
         }
         let number = |v: &Value| v.as_f64().unwrap_or(0.);
-        if let Some(body) = message.get("typing") {
-            let at = self.when(body);
-            self.fade.key(at);
-            return;
-        }
         if let Some(body) = message.get("motion") {
             let at = self.when(body);
             let to = [number(&body["x"]), number(&body["y"])];
@@ -201,7 +183,6 @@ impl Companion {
                 })
                 .point(to, at);
             self.trail.add(at, to);
-            self.fade.point(to, at);
             return;
         }
         let (body, input) = if let Some(body) = message.get("scroll") {
@@ -220,10 +201,6 @@ impl Companion {
             return;
         };
         let at = self.when(body);
-        // A touchpad reports the end of a scroll as one by nothing.
-        if input != Input::Scroll(0.) {
-            self.fade.mouse(at);
-        }
         if let Some(chase) = &mut self.chase {
             chase.react(input, at);
         }
@@ -259,7 +236,7 @@ impl Companion {
         };
         chase.resize(unit);
         let sample = chase.sample(now);
-        if !chase.moves() && !self.fade.runs(now) {
+        if !chase.moves() {
             self.due = None;
             self.draw(sample.pose, now)?;
             return Ok(Some(sample.deadline.min(check)));
@@ -289,20 +266,11 @@ impl Companion {
         let frame = chase.needle();
         let key = yarn.map(|p| p.map(|v| (v * FINE).round() as i64)).to_vec();
         pose.shift = ball.map(|v| v - v.floor());
-        let alpha = self.fade.alpha(now);
-        let scene = Scene {
-            yarn: key,
-            pose,
-            size,
-            scale,
-            alpha,
-        };
-        if renew(&mut self.shown.scene, scene) {
+        if renew(&mut self.shown.scene, (key, pose, size, scale)) {
             let whole = ball.map(|v| v.floor() as i32);
             let kitten = self.theme.draw(&pose, unit, scale)?.at(whole);
             let yarn = thread::draw(&yarn, unit, scale);
-            let scene = yarn.under(&kitten, scale).faded(alpha);
-            self.send(Layer::Scene, &scene, scale)?;
+            self.send(Layer::Scene, &yarn.under(&kitten, scale), scale)?;
         }
 
         if renew(&mut self.shown.needle, (frame, size, scale)) {

@@ -3,7 +3,6 @@
 //! pictures this program sends back.
 mod chase;
 mod companion;
-mod fade;
 mod graph;
 mod needle;
 mod playback;
