@@ -34,7 +34,7 @@ replace the full gold rings. Whiskers extend beyond the cheeks, and the
 white patch starts at the chest. Keeping the chin dark avoids a pale arc
 that looked like a frown at small sizes.
 
-![The paper kitten chases the yarn, bats it and settles down](https://github.com/yebei199/mewstep/releases/download/v0.4.0/preview.webp)
+![The paper kitten chases the yarn, bats it and settles down](https://github.com/yebei199/mewstep/releases/download/v0.5.0/preview.webp)
 
 The two AI-assisted cursor sketches document the design process.
 The kitten of version 0.2.0 came from a Blender rig and a drawn portrait. The

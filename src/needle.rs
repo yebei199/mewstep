@@ -3,6 +3,7 @@
 //! off or stops. The point of the needle is part of the picture and never swings.
 use serde::Deserialize;
 
+use crate::edge::Axis;
 use crate::{Result, ensure};
 
 /// Pull back to the middle and friction, per second, and how much a change of speed pushes.
@@ -24,6 +25,26 @@ pub struct Needle {
     swing: f64,
     /// Where the thread is tied to the scarf in each picture, seen from the point.
     knots: Vec<[f64; 2]>,
+    /// The double needle for edges that can be resized. Without it the scarf stays.
+    double: Option<Double>,
+}
+
+/// One picture along each direction.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Double {
+    ew: Look,
+    ns: Look,
+    nwse: Look,
+    nesw: Look,
+}
+
+/// A picture of the needle and where the thread is tied to it, seen from the pointer.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    pub frame: usize,
+    pub knot: [f64; 2],
 }
 
 impl Needle {
@@ -37,7 +58,17 @@ impl Needle {
             (0. ..=100.).contains(&self.swing),
             "the scarf swings too far"
         );
+        if let Some(Double { ew, ns, nwse, nesw }) = self.double {
+            ensure!(
+                [ew, ns, nwse, nesw].iter().all(|l| l.frame < frames),
+                "the double needle is missing"
+            );
+        }
         Ok(())
+    }
+
+    pub fn has_double(&self) -> bool {
+        self.double.is_some()
     }
 
     /// The picture for this swing.
@@ -46,11 +77,21 @@ impl Needle {
         let k = (swing / self.swing.max(1e-9)).clamp(-1., 1.);
         ((k + 1.) / 2. * last).round() as usize
     }
-    pub fn frame(&self, swing: f64) -> usize {
-        self.first + self.nearest(swing)
-    }
-    pub fn knot(&self, swing: f64) -> [f64; 2] {
-        self.knots[self.nearest(swing)]
+    /// The double needle along `axis` if there is one, otherwise the scarf at this swing.
+    pub fn look(&self, axis: Option<Axis>, swing: f64) -> Look {
+        if let (Some(axis), Some(double)) = (axis, self.double) {
+            return match axis {
+                Axis::Ew => double.ew,
+                Axis::Ns => double.ns,
+                Axis::Nwse => double.nwse,
+                Axis::Nesw => double.nesw,
+            };
+        }
+        let i = self.nearest(swing);
+        Look {
+            frame: self.first + i,
+            knot: self.knots[i],
+        }
     }
 }
 

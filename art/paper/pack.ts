@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compile, launch } from '../browser.ts';
 import { FPS, theme } from './clips.ts';
-import { knot, STEPS, SWING } from './needle.ts';
+import { AXES, knot, STEPS, SWING, winding } from './needle.ts';
 
 const SIZE = 64; // default on-screen size, the height of the sitting kitten with its border
 const TALL = 330; // the same height in drawing units
@@ -38,9 +38,10 @@ const { frames, states } = theme();
 const chrome = await launch(
   (process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean),
 );
-// The needle comes last, with its scarf on the way from the left to the right.
+// The needle comes last: its scarf on the way from the left to the right, then the double needle.
 const NEEDLE = frames.length,
-  packed = new Array<[png: Buffer, x: number, y: number]>(NEEDLE + STEPS);
+  DOUBLE = NEEDLE + STEPS,
+  packed = new Array<[png: Buffer, x: number, y: number]>(DOUBLE + AXES.length);
 const swings = Array.from(
   { length: STEPS },
   (_, i) => SWING * ((2 * i) / (STEPS - 1) - 1),
@@ -103,6 +104,18 @@ writeFileSync(
   Buffer.concat(packed.map((p) => p[0])),
 );
 const row = (v: unknown) => JSON.stringify(v);
+const rounded = (p: number[]) => p.map((v) => +v.toFixed(2));
+const needle = {
+  first: NEEDLE,
+  swing: SWING,
+  knots: swings.map((s) => rounded(knot(s))),
+  double: Object.fromEntries(
+    AXES.map((axis, i) => [
+      axis,
+      { frame: DOUBLE + i, knot: rounded(winding(axis)) },
+    ]),
+  ),
+};
 writeFileSync(
   join(dir, 'kitten.json'),
   `{
@@ -111,7 +124,7 @@ writeFileSync(
   "size": ${SIZE},
   "density": ${DENSITY},
   "start": "sit",
-  "needle": ${row({ first: NEEDLE, swing: SWING, knots: swings.map((s) => knot(s).map((v) => +v.toFixed(2))) })},
+  "needle": ${row(needle)},
   "states": {
 ${Object.entries(states)
   .map(([k, s]) => `    ${row(k)}: ${row(s)}`)

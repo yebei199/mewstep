@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::chase::{Chase, needle_zoom};
+use crate::edge::Axis;
 use crate::playback::{Input, Player};
 use crate::theme::{Picture, Pose, Theme};
 use crate::trail::Trail;
@@ -43,6 +44,8 @@ pub struct Companion {
     stream: UnixStream,
     theme: Theme,
     chase: Option<Chase>,
+    /// The resize cursor the application asks for.
+    axis: Option<Axis>,
     inbox: Vec<u8>,
     /// niri's clock at one instant of ours.
     clock: Option<(Instant, u64)>,
@@ -91,6 +94,7 @@ impl Companion {
         Self {
             stream,
             chase: None,
+            axis: None,
             size: theme.size,
             theme,
             inbox: Vec::new(),
@@ -155,6 +159,10 @@ impl Companion {
     fn hear(&mut self, message: &Value) {
         if let Some(look) = message.get("look") {
             self.visible = look["visible"] == true;
+            self.axis = look["shape"].as_str().and_then(Axis::of);
+            if let Some(chase) = &mut self.chase {
+                chase.want(self.axis, Instant::now());
+            }
         }
         if let Some(output) = message.get("output") {
             let scale = output["scale"].as_f64().unwrap_or(1.);
@@ -179,7 +187,9 @@ impl Companion {
                 .get_or_insert_with(|| {
                     let player = Player::new(self.theme.graph.clone(), at);
                     let needle = self.theme.needle.clone();
-                    Chase::new(player, needle, unit, to, at)
+                    let mut chase = Chase::new(player, needle, unit, to, at);
+                    chase.want(self.axis, at);
+                    chase
                 })
                 .point(to, at);
             self.trail.add(at, to);
@@ -237,9 +247,11 @@ impl Companion {
         chase.resize(unit);
         let sample = chase.sample(now);
         if !chase.moves() {
+            let next = sample.deadline.min(check);
+            let next = chase.due().map_or(next, |at| at.min(next));
             self.due = None;
             self.draw(sample.pose, now)?;
-            return Ok(Some(sample.deadline.min(check)));
+            return Ok(Some(next));
         }
         self.draw(sample.pose, now)?;
         // In step with the screen if niri can tell, otherwise at the same rate. The timer also
@@ -321,5 +333,56 @@ impl Companion {
             }
             _ => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread::sleep;
+
+    use super::*;
+    use crate::tests::{png, theme};
+
+    /// A pose lasts a second here, so nothing else asks to be woken within the wait.
+    #[test]
+    fn the_wait_for_a_resize_cursor_wakes_only_while_it_lasts() -> Result<()> {
+        let look = json!({"frame": 0, "knot": [0, 0]});
+        let manifest = json!({
+            "version": 2, "fps": 1, "size": 8, "density": 1, "start": "a",
+            "needle": {"first": 0, "swing": 0, "knots": [[0, 0]],
+                "double": {"ew": look, "ns": look, "nwse": look, "nesw": look}},
+            "states": {"a": {"first": 0, "count": 1, "then": {"go": "a"}}},
+            "frames": [[0, 4, 4]],
+        });
+        // The far end stays open and takes the few small pictures.
+        let (ours, _niri) = UnixStream::pair()?;
+        let theme = theme(manifest, &[png(8, 8, &[255; 256])])?;
+        let mut kitten = Companion::new(ours, theme);
+        let say = |kitten: &mut Companion, visible: bool, shape: &str| {
+            let look = json!({"visible": visible, "shape": shape});
+            kitten.hear(&json!({"look": look}));
+        };
+        say(&mut kitten, true, "default");
+        kitten.hear(&json!({"motion": {"x": 99, "y": 99}}));
+        kitten.show(Instant::now())?;
+        sleep(Duration::from_millis(2050));
+        let far = Duration::from_millis(500);
+        let now = Instant::now();
+        assert!(kitten.show(now)?.is_some_and(|at| at > now + far));
+
+        let before = Instant::now();
+        say(&mut kitten, true, "ew-resize");
+        let after = Instant::now();
+        let wake = kitten.show(after)?.ok_or("no wake-up")?;
+        let wait = Duration::from_millis(60);
+        assert!((before + wait..=after + wait).contains(&wake));
+
+        say(&mut kitten, false, "ew-resize");
+        assert_eq!(kitten.show(Instant::now())?, None);
+
+        say(&mut kitten, true, "default");
+        let now = Instant::now();
+        assert!(kitten.show(now)?.is_some_and(|at| at > now + wait));
+        Ok(())
     }
 }

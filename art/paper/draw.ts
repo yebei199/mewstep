@@ -1,4 +1,5 @@
 // 画：把关节变成一张张纸片叠起来。全部是代码算的，不需要任何图片。
+import { drawYarn } from './ball.ts';
 import { open, spline } from './poses.ts';
 import type {
   Ctx,
@@ -375,64 +376,6 @@ function whisker(c: Ctx, h: Hair, color: string, big: number) {
   }
 }
 
-// ── 毛线球：真的一个球，几条宽线带互相压着，逐像素算出滚到哪一面 ──
-const R = 32,
-  unit = (v: number[]) => {
-    const d = Math.hypot(...v);
-    return v.map((x) => x / d);
-  };
-const BANDS = [
-  { axis: unit([0.34, 0.86, 0.38]), half: 0.52, step: 0.26 },
-  { axis: unit([0.93, 0.1, 0.36]), half: 0.6, step: 0.24 },
-  { axis: unit([-0.45, 0.8, 0.4]), half: 2, step: 0.27 },
-];
-const ballSheet = sheet(0);
-/** 球面上这一点有多少是线与线之间的暗缝，0 到 1。 */
-function groove(point: [x: number, y: number, z: number], soft: number) {
-  const [X, Y, z] = point,
-    thick = 0.034;
-  for (const b of BANDS) {
-    const lat = Math.asin(
-      Math.max(-1, Math.min(1, X * b.axis[0] + Y * b.axis[1] + z * b.axis[2])),
-    );
-    if (Math.abs(lat) > b.half) continue;
-    const m = Math.abs(lat / b.step - Math.round(lat / b.step)) * b.step,
-      edge = b.half < 2 ? b.half - Math.abs(lat) : 9,
-      s = soft / Math.max(0.35, z);
-    return Math.max(0, Math.min(1, (thick + s - Math.min(m, edge)) / (2 * s)));
-  }
-  return 0;
-}
-function drawBall(c: Ctx, spin: number, k: number) {
-  const n = Math.max(24, Math.ceil(R * 2 * k) + 4);
-  if (ballSheet.width !== n) ballSheet.width = ballSheet.height = n;
-  const { g } = ballSheet,
-    img = g.createImageData(n, n),
-    d = img.data,
-    cs = Math.cos(spin),
-    sn = Math.sin(spin),
-    soft = 1.1 / (R * k);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const x = (i + 0.5 - n / 2) / (R * k),
-        y = -(j + 0.5 - n / 2) / (R * k),
-        q = x * x + y * y;
-      if (q > 1.08) continue;
-      const z = Math.sqrt(Math.max(0, 1 - q)),
-        X = x * cs - y * sn,
-        Y = x * sn + y * cs;
-      const line = groove([X, Y, z], soft);
-      const a = Math.max(0, Math.min(1, (1 - Math.sqrt(q)) * R * k + 0.5)),
-        o = (j * n + i) * 4;
-      d[o] = 242 - 34 * line;
-      d[o + 1] = 112 - 34 * line;
-      d[o + 2] = 95 - 24 * line;
-      d[o + 3] = 255 * a;
-    }
-  g.putImageData(img, 0, 0);
-  c.drawImage(ballSheet, -n / 2 / k, -n / 2 / k, n / k, n / k);
-}
-
 /** 把关节标在画好的猫上，调姿势时用。 */
 function drawJoints(c: Ctx, p: ReturnType<typeof open>) {
   c.globalAlpha = 1;
@@ -632,8 +575,7 @@ export function render(
   // 球不跟着身体翻
   const ball = layer('ball', W);
   plain(ball.g);
-  ball.g.scale(cs < 0 ? -1 : 1, 1);
-  drawBall(ball.g, frame.spin, k);
+  drawYarn(ball.g, frame, k);
   shade(ball);
   a.drawImage(ball, 0, 0);
   if (frame.state !== 'sleep') for (const n of front) paw(n);

@@ -2,11 +2,14 @@
 // Runs in the browser: draws single frames, trims them and hands them to the packer.
 import { finish, theme } from './clips.ts';
 import { pivot, render, SPAN } from './draw.ts';
-import { drawNeedle, REACH } from './needle.ts';
+import { AXES, drawDouble, drawNeedle, REACH } from './needle.ts';
 import type { Point } from './skeleton.ts';
 
 interface Order {
-  /** Frames to draw. Numbers past the last pose of the kitten stand for the needle. */
+  /**
+   * Frames to draw. Numbers past the last pose of the kitten stand for the needle: first the swings
+   * of the scarf, then the double needle along each of `AXES`.
+   */
   wanted: number[];
   /** Pixels per drawing unit of the kitten. */
   scale: number;
@@ -41,7 +44,9 @@ function paint(
   c.clearRect(0, 0, W, W);
   c.save();
   c.translate(W / 2, W / 2);
-  drawNeedle(c, density, swings[i - frames.length]);
+  const swung = i - frames.length;
+  if (swung < swings.length) drawNeedle(c, density, swings[swung]);
+  else drawDouble(c, density, AXES[swung - swings.length]);
   c.restore();
   return [0.5, 0.5];
 }

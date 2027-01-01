@@ -23,6 +23,13 @@ const RUN = 24 * X; // frames per stride
 const TAU = Math.PI * 2;
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (k: number) => k * k * (3 - 2 * k);
+/** Where the loose end of the yarn is, see `looseEnd`. A held ball shows a short piece of it. */
+const CURLED = 1,
+  HELD = 0.55,
+  TRAILING = -1;
+/** Places in `extra`. */
+const SPIN = 5,
+  LOOSE = 6;
 
 const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
@@ -43,19 +50,20 @@ function frame(
     look = [0.8, 0.7],
     spin = 0,
     turn = 0,
+    loose = CURLED,
   } = {},
 ): Frame {
   return {
     state,
     front,
-    parts: { ...parts, extra: [ear, twitch, blink, ...look, spin] },
+    parts: { ...parts, extra: [ear, twitch, blink, ...look, spin, loose] },
     turn,
   };
 }
 /** What the painter needs. */
 export function finish(f: Frame): Picture {
   const { extra, ...parts } = f.parts,
-    [ear, twitch, blink, lx, ly, spin] = extra;
+    [ear, twitch, blink, lx, ly, spin, loose] = extra;
   return {
     parts,
     front: f.front,
@@ -64,6 +72,7 @@ export function finish(f: Frame): Picture {
     ear: [ear + twitch, ear],
     blink: clamp(blink),
     spin,
+    loose: clamp(loose, TRAILING, CURLED),
     look: [lx, ly],
     state: f.state,
   };
@@ -155,11 +164,16 @@ function run(c: number): Frame {
       ear: 0.3 + 0.07 * Math.sin(TAU * c + 1),
       look: [0.7, 0.35],
       spin: TAU * c,
+      loose: TRAILING,
     },
   );
 }
 const brake = () =>
-  frame('brake', pose('brake'), { ear: -0.08, look: [0.8, 0.7] });
+  frame('brake', pose('brake'), {
+    ear: -0.08,
+    look: [0.8, 0.7],
+    loose: TRAILING,
+  });
 /** Raise a paw, slap the ball and let it rest there. */
 function pat(t: number): Frame {
   const p = pose('pat'),
@@ -191,7 +205,11 @@ function hug(t: number): Frame {
   reach(q.nearhind, 0, -4 * Math.max(0, a), -0.2 * Math.max(0, a));
   reach(q.farhind, 0, -7 * Math.max(0, -a), -0.3 * Math.max(0, -a));
   wag(q, 0.3, w / 2);
-  return frame('hug', p, { spin: w / 2, look: [0.5 + 0.3 * a, 0.9] });
+  return frame('hug', p, {
+    spin: w / 2,
+    look: [0.5 + 0.3 * a, 0.9],
+    loose: HELD,
+  });
 }
 /** Lie on the back and juggle with all four feet. */
 function back(t: number): Frame {
@@ -207,7 +225,7 @@ function back(t: number): Frame {
   q.spine[3] += 3 * s;
   q.spine[0] += 4 * s;
   wag(q, 0.24, w / 2);
-  return frame('back', p, { spin: w / 2, look: [-0.7, -0.5] });
+  return frame('back', p, { spin: w / 2, look: [-0.7, -0.5], loose: HELD });
 }
 /** Sleep. One breath takes four seconds. */
 function sleep(t: number): Frame {
@@ -234,6 +252,8 @@ const ARRIVE: Record<keyof Moving, number> = {
   extra: 0.6,
 };
 function arrival(part: keyof Moving, i: number) {
+  // The loose end of the yarn is the last thing to come to rest.
+  if (part === 'extra' && i === LOOSE) return 1;
   if (part !== 'tail') return ARRIVE[part];
   if (i < 2) return ARRIVE.spine;
   return i === 2 ? 0.8 : 0.7 + (0.3 * (i - 3)) / (TAIL - 1);
@@ -250,7 +270,7 @@ function bridge(from: Clip, to: Clip, n: number): Frame[] {
   const whole = (v: number) => v - TAU * Math.round(v / TAU);
   for (const k of keys(b)) {
     off[k] = b[k].map((v, i) =>
-      k === 'extra' && i === 5 ? whole(a[k][i] - v) : a[k][i] - v,
+      k === 'extra' && i === SPIN ? whole(a[k][i] - v) : a[k][i] - v,
     );
     vel[k] = b[k].map((v, i) =>
       clamp((a[k][i] - a1[k][i] - v + b1[k][i]) / dt, -700, 700),

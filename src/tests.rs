@@ -8,12 +8,13 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::chase::Chase;
+use crate::edge::Axis;
 use crate::graph::{Manifest, When};
 use crate::playback::{Input, Player};
 use crate::theme::Pose;
 use crate::trail::Trail;
 
-fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -23,7 +24,7 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
-fn theme(manifest: Value, images: &[Vec<u8>]) -> Result<Theme> {
+pub(crate) fn theme(manifest: Value, images: &[Vec<u8>]) -> Result<Theme> {
     let manifest = manifest.to_string();
     let theme = Theme::new(manifest.as_bytes(), Cow::Owned(images.concat()))?;
     theme.check()?;
@@ -154,6 +155,15 @@ fn broken_themes_are_rejected() {
         ("/needle/first", json!(1)),
         ("/needle/knots", json!([])),
         ("/needle/swing", json!(1000)),
+        (
+            "/needle/double",
+            json!({"ew": {"frame": 1, "knot": [0, 0]}, "ns": {"frame": 0, "knot": [0, 0]},
+                "nwse": {"frame": 0, "knot": [0, 0]}, "nesw": {"frame": 0, "knot": [0, 0]}}),
+        ),
+        (
+            "/needle/double",
+            json!({"ew": {"frame": 0, "knot": [0, 0]}}),
+        ),
         ("/states/a/count", json!(0)),
         ("/states/a/count", json!(2)),
         ("/states/a/first", json!(u64::MAX)),
@@ -587,7 +597,7 @@ fn the_scarf_swings_but_the_point_and_the_thread_stay() {
     assert!(!chase.moves());
 
     for swing in [-20., -9., -4., 0., 3., 9., 20.] {
-        let frame = theme.needle.frame(swing);
+        let frame = theme.needle.look(None, swing).frame;
         let pose = Pose {
             frame,
             ..Pose::default()
@@ -602,7 +612,7 @@ fn the_scarf_swings_but_the_point_and_the_thread_stay() {
                 pixel(&mut theme, 1., 1, &still, at, at)
             );
         }
-        let [x, y] = theme.needle.knot(swing);
+        let [x, y] = theme.needle.look(None, swing).knot;
         assert_eq!(pixel(&mut theme, 1., 2, &pose, x, y)[3], 255, "{swing}");
     }
 }
@@ -643,6 +653,180 @@ fn the_yarn_connects_its_ends_and_stays_thin() {
     }
 }
 
+#[test]
+fn every_resize_cursor_has_its_direction_and_no_other_cursor_has_one() {
+    for (names, axis) in [
+        (
+            ["ew-resize", "e-resize", "w-resize", "col-resize"],
+            Axis::Ew,
+        ),
+        (
+            ["ns-resize", "n-resize", "s-resize", "row-resize"],
+            Axis::Ns,
+        ),
+    ] {
+        for name in names {
+            assert_eq!(Axis::of(name), Some(axis), "{name}");
+        }
+    }
+    for (names, axis) in [
+        (["nwse-resize", "nw-resize", "se-resize"], Axis::Nwse),
+        (["nesw-resize", "ne-resize", "sw-resize"], Axis::Nesw),
+    ] {
+        for name in names {
+            assert_eq!(Axis::of(name), Some(axis), "{name}");
+        }
+    }
+    for name in [
+        "default",
+        "text",
+        "pointer",
+        "move",
+        "all-resize",
+        "all-scroll",
+        "custom",
+        "hidden",
+        "resize",
+        "EW-RESIZE",
+        "",
+    ] {
+        assert_eq!(Axis::of(name), None, "{name}");
+    }
+}
+
+/// The picture of the needle once the chase has got to this time.
+fn needle_at(chase: &mut Chase, now: Instant) -> usize {
+    chase.sample(now);
+    chase.needle()
+}
+
+#[test]
+fn a_resize_cursor_has_to_last_but_leaving_and_turning_do_not_wait() {
+    let (mut chase, t) = resting();
+    let scarf = chase.needle();
+    assert_eq!(chase.due(), None);
+
+    chase.want(Some(Axis::Ew), t);
+    assert_eq!(chase.due(), Some(t + MS * 60));
+    assert!(!chase.moves(), "waiting is no movement");
+    assert_eq!(needle_at(&mut chase, t + MS * 59), scarf);
+    // The same direction again does not start the wait anew.
+    chase.want(Some(Axis::Ew), t + MS * 59);
+    let ew = needle_at(&mut chase, t + MS * 60);
+    assert_ne!(ew, scarf);
+    assert_eq!(chase.due(), None);
+
+    chase.want(Some(Axis::Ns), t + MS * 100);
+    let ns = chase.needle();
+    assert!(ns != ew && ns != scarf);
+    chase.want(None, t + MS * 101);
+    assert_eq!(chase.needle(), scarf);
+    assert_eq!(chase.due(), None);
+
+    // Crossing an edge: gone before the time is up.
+    chase.want(Some(Axis::Ew), t + MS * 200);
+    chase.want(None, t + MS * 259);
+    assert_eq!(chase.due(), None);
+    assert_eq!(needle_at(&mut chase, t + MS * 400), scarf);
+
+    // Another direction during the wait has to last as long itself.
+    chase.want(Some(Axis::Ew), t + MS * 500);
+    chase.want(Some(Axis::Ns), t + MS * 530);
+    assert_eq!(needle_at(&mut chase, t + MS * 589), scarf);
+    assert_eq!(needle_at(&mut chase, t + MS * 590), ns);
+}
+
+#[test]
+fn the_wait_does_not_depend_on_who_looks_when() {
+    let run = |every: u32| {
+        let (mut chase, t) = resting();
+        chase.want(Some(Axis::Nesw), t);
+        for ms in (every..200).step_by(every as usize) {
+            chase.sample(t + MS * ms);
+        }
+        chase.sample(t + MS * 200);
+        (chase.needle(), chase.yarn([0., 0.]))
+    };
+    let reference = run(1);
+    for every in [3, 59, 61, 1000] {
+        assert_eq!(run(every), reference, "{every}");
+    }
+}
+
+/// The winding of the artwork, turned by hand: the lower end of the last turn at (7.6, 3.2), its
+/// upper end at (6.4, -2.6) for the upright needle and the lower end of the first turn at
+/// (-8.6, 2.8) for the rising one.
+#[test]
+fn the_thread_starts_at_the_winding_in_every_direction() {
+    let mut theme = Theme::builtin().unwrap();
+    for (axis, [x, y]) in [
+        (Axis::Ew, [8.3, 3.3]),
+        (Axis::Ns, [3.3, 6.1]),
+        (Axis::Nwse, [3.54, 8.2]),
+        (Axis::Nesw, [-1.98, 6.65]),
+    ] {
+        let (mut chase, t) = resting();
+        chase.want(Some(axis), t);
+        for ms in [60, 61, 2000] {
+            let frame = needle_at(&mut chase, t + MS * ms);
+            let [from, ..] = chase.yarn([0., 0.]);
+            let off = distance(from, [500. + x, 500. + y]);
+            assert!(off < 0.01, "{axis:?} at {ms}: {from:?}");
+            let pose = Pose {
+                frame,
+                ..Pose::default()
+            };
+            let [red, green, _, alpha] = pixel(&mut theme, 1., 4, &pose, x, y);
+            assert!(
+                alpha == 255 && red > 190 && green < 135,
+                "{axis:?}: {red} {green} {alpha}"
+            );
+        }
+        assert!(!chase.moves());
+    }
+}
+
+#[test]
+fn each_double_needle_lies_along_its_direction_around_the_pointer() {
+    let mut theme = Theme::builtin().unwrap();
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    for (axis, [x, y]) in [
+        (Axis::Ew, [1., 0.]),
+        (Axis::Ns, [0., 1.]),
+        (Axis::Nwse, [half, half]),
+        (Axis::Nesw, [half, -half]),
+    ] {
+        let pose = Pose {
+            frame: theme.needle.look(Some(axis), 0.).frame,
+            ..Pose::default()
+        };
+        let mut alpha = |x, y| pixel(&mut theme, 1., 4, &pose, x, y)[3];
+        for far in [-18., 0., 18.] {
+            assert_eq!(alpha(far * x, far * y), 255, "{axis:?} along {far}");
+        }
+        // Across, well beside the shaft and the winding.
+        for far in [-16., 16.] {
+            assert!(alpha(-far * y, far * x) < 40, "{axis:?} across {far}");
+        }
+    }
+}
+
+#[test]
+fn a_theme_without_a_double_needle_keeps_its_own() {
+    let (manifest, images) = pair(1.);
+    let theme = theme(manifest, &images).unwrap();
+    let epoch = Instant::now();
+    let player = Player::new(theme.graph.clone(), epoch);
+    let mut chase = Chase::new(player, theme.needle, 1., [50., 50.], epoch);
+    chase.sample(epoch + MS * 3000);
+    let thread = chase.yarn([0., 0.]);
+    chase.want(Some(Axis::Ew), epoch + MS * 3000);
+    assert_eq!(chase.due(), None);
+    assert!(!chase.moves());
+    assert_eq!(needle_at(&mut chase, epoch + MS * 4000), 0);
+    assert_eq!(chase.yarn([0., 0.]), thread);
+}
+
 /// A kitten at work, and the end of the connection where niri would be.
 fn kitten() -> (
     BufReader<UnixStream>,
@@ -658,6 +842,9 @@ fn kitten() -> (
 
 /// Pictures sent to a pretended niri: their headers, with the payload checked and dropped.
 fn next_header(niri: &mut BufReader<UnixStream>) -> Value {
+    next_message(niri).0
+}
+fn next_message(niri: &mut BufReader<UnixStream>) -> (Value, Vec<u8>) {
     let mut line = String::new();
     niri.read_line(&mut line).unwrap();
     let header: Value = serde_json::from_str(&line).unwrap();
@@ -669,7 +856,50 @@ fn next_header(niri: &mut BufReader<UnixStream>) -> Value {
         assert_eq!(payload.len() as u64, area * 4);
         assert!(payload.iter().any(|b| *b > 0));
     }
-    header
+    (header, payload)
+}
+/// The next picture of the needle, whatever comes before it.
+fn next_needle(niri: &mut BufReader<UnixStream>) -> (Value, Vec<u8>) {
+    loop {
+        let (mut header, pixels) = next_message(niri);
+        if header["image"]["layer"] == 1 {
+            return (header["image"].take(), pixels);
+        }
+    }
+}
+
+#[test]
+fn a_resize_cursor_swaps_the_needle_and_the_ordinary_one_brings_it_back() {
+    let (mut niri, kitten) = kitten();
+    let look = |niri: &mut BufReader<UnixStream>, shape: &str| {
+        let look = json!({"look": {"visible": true, "shape": shape}});
+        writeln!(niri.get_mut(), "{look}").unwrap();
+    };
+    look(&mut niri, "default");
+    writeln!(
+        niri.get_mut(),
+        "{}",
+        json!({"motion": {"x": 500, "y": 300}})
+    )
+    .unwrap();
+    let ordinary = next_needle(&mut niri);
+    look(&mut niri, "ew-resize");
+    let (image, pixels) = next_needle(&mut niri);
+    assert_eq!(image["anchor"], "pointer");
+    // Lying flat with its middle at the pointer.
+    let side = |name: &str| image[name].as_i64().unwrap();
+    assert!(side("width") > 2 * side("height"), "{image}");
+    assert!((2 * side("x") + side("width")).abs() <= 1, "{image}");
+    assert_ne!(pixels, ordinary.1);
+    look(&mut niri, "default");
+    assert_eq!(next_needle(&mut niri), ordinary);
+    writeln!(niri.get_mut(), "{}", json!({"bye": {"reason": "replaced"}}))
+        .unwrap();
+    // Whatever is still on its way.
+    while niri.fill_buf().is_ok_and(|b| !b.is_empty()) {
+        next_header(&mut niri);
+    }
+    assert!(matches!(kitten.join().unwrap(), Ok(End::Replaced)));
 }
 
 #[test]

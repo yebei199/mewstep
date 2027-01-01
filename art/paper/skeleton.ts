@@ -59,6 +59,8 @@ export interface Picture extends Pose {
   ear: [near: number, far: number];
   blink: number;
   spin: number;
+  /** The loose end of the yarn, from 1, curled ahead of the ball, to -1, trailing behind. */
+  loose: number;
   look: Point;
 }
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

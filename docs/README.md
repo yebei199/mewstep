@@ -17,6 +17,6 @@ readable from behind. [See the standing and seated studies](concept/unicat-galle
 The cursor keeps the bib and socks. Its shorter body leaves room for
 the tail beside the click target. [Explore the eight poses and final face](concept/README.md).
 
-![The finished kitten in motion](https://github.com/yebei199/mewstep/releases/download/v0.4.0/preview.webp)
+![The finished kitten in motion](https://github.com/yebei199/mewstep/releases/download/v0.5.0/preview.webp)
 
 [Change the artwork](../art/README.md) · [See the states](architecture/playback/README.md)

@@ -58,7 +58,12 @@ fn every_frame_shows_the_kitten_and_a_ball_at_the_hotspot() {
     // The body is narrowest halfway through a turn.
     let needle = number(&manifest["needle"]["first"]);
     let knots = manifest["needle"]["knots"].as_array().unwrap();
-    assert_eq!(needle + knots.len(), frames.len());
+    // The double needle follows, one picture for each direction.
+    let double = manifest["needle"]["double"].as_object().unwrap();
+    for (i, axis) in ["ew", "ns", "nwse", "nesw"].iter().enumerate() {
+        assert_eq!(number(&double[*axis]["frame"]), needle + knots.len() + i);
+    }
+    assert_eq!(needle + knots.len() + 4, frames.len());
     for (i, f) in frames[..needle].iter().enumerate() {
         let (x, y) = f.hotspot;
         let (w, h) = (f.width as f64, f.height as f64);

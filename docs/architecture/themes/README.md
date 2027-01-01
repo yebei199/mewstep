@@ -27,12 +27,39 @@ a second. The hotspot is 12 pixels from the left and top of each image.
 | `density` | Image pixels per logical pixel at that size. Two keeps edges sharp when enlarged |
 | `needle` | The images that mark the exact place of the pointer, one per knot from `first` on. The others follow it, with their hotspot at the ball |
 | `swing`, `knots` | How far the end of the scarf is from the middle in the outer two of these images, and where the thread is tied in each, seen from the hotspot. One image and no swing make a stiff pointer |
+| `double` in `needle` | Optional. A double-pointed needle for edges that can be resized, see below |
 | `frames` | For each image, its byte offset and its hotspot in image pixels |
 
 Images can have different sizes, up to 1024 pixels a side. Trim them: the
 hotspot keeps them aligned. They stay compressed in memory and are decoded
 when shown. A theme from a file is read whole, and one damaged image stops the
 start. The built-in one is read as it is shown, and the tests check its images.
+
+## Edges that can be resized
+
+`needle` may name one picture for each direction in `double`. All four are
+needed. `knot` is where the thread is tied, seen from the hotspot, which
+belongs in the middle of the picture.
+
+```json
+"double": {
+  "ew": {"frame": 1, "knot": [7, 3]},
+  "ns": {"frame": 2, "knot": [3, 5]},
+  "nwse": {"frame": 3, "knot": [3, 7]},
+  "nesw": {"frame": 4, "knot": [-3, 7]}
+}
+```
+
+| Field | CSS cursor names |
+| --- | --- |
+| `ew` | `ew-resize`, `e-resize`, `w-resize`, `col-resize` |
+| `ns` | `ns-resize`, `n-resize`, `s-resize`, `row-resize` |
+| `nwse` | `nwse-resize`, `nw-resize`, `se-resize` |
+| `nesw` | `nesw-resize`, `ne-resize`, `sw-resize` |
+
+Any other cursor, `custom` included, shows the ordinary needle, and so does a
+theme without `double`. The change to a double needle waits until a resize
+cursor has lasted 60 ms. The way back and a change of direction are immediate.
 
 ## React to the pointer
 

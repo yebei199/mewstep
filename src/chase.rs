@@ -3,6 +3,7 @@
 //! ball. Slack in the thread absorbs small corrections, so aiming does not disturb the kitten.
 use std::time::{Duration, Instant};
 
+use crate::edge::{Axis, Edge};
 use crate::needle::{Needle, Swing};
 use crate::playback::{Input, Player, Sample};
 
@@ -30,7 +31,7 @@ const PULL: f64 = 7.5;
 /// The kitten does not run after a ball slower than this, in pixels per second.
 const CREEP: f64 = 45.;
 
-/// How the thread hangs between the scarf on the needle and the ball.
+/// How the thread hangs between the needle and the ball.
 const NODES: usize = 9;
 const LENGTH: f64 = 34.;
 const GRAVITY: f64 = 900.;
@@ -49,6 +50,9 @@ pub struct Chase {
     player: Player,
     needle: Needle,
     swing: Swing,
+    edge: Edge,
+    /// The direction of the double needle on screen, which the thread is tied to.
+    along: Option<Axis>,
     /// Screen pixels per pixel at the size the artwork was made for.
     unit: f64,
     clock: Instant,
@@ -76,6 +80,8 @@ impl Chase {
             player,
             swing: Swing::new(&needle, tip[0]),
             needle,
+            edge: Edge::default(),
+            along: None,
             unit,
             clock: now,
             tip,
@@ -99,7 +105,7 @@ impl Chase {
     }
     fn knot(&self) -> Point {
         let zoom = needle_zoom(self.unit);
-        let knot = self.needle.knot(self.swing.x());
+        let knot = self.needle.look(self.along, self.swing.x()).knot;
         [0, 1].map(|i| self.tip[i] + knot[i] * zoom)
     }
     /// Stretch the thread straight from the needle to the ball.
@@ -135,6 +141,27 @@ impl Chase {
         self.player.react(input, now);
     }
 
+    /// The application asks for a resize cursor, or no longer does.
+    pub fn want(&mut self, axis: Option<Axis>, now: Instant) {
+        self.advance(now);
+        // Artwork without a double needle has nothing to change to or to wait for.
+        self.edge
+            .want(axis.filter(|_| self.needle.has_double()), now);
+        self.take(self.edge.shown(now));
+    }
+    /// When the needle is about to change by itself.
+    pub fn due(&self) -> Option<Instant> {
+        self.edge.pending(self.along).map(|(_, from)| from)
+    }
+    /// Tie the thread to another needle.
+    fn take(&mut self, along: Option<Axis>) {
+        if self.along != along {
+            self.along = along;
+            self.thread[0] = self.knot();
+            self.settled = false;
+        }
+    }
+
     /// Whether anything but the pose changes by itself.
     pub fn moves(&self) -> bool {
         !self.settled
@@ -142,11 +169,11 @@ impl Chase {
     pub fn ball(&self) -> Point {
         self.ball
     }
-    /// The frame that shows the needle with its scarf.
+    /// The frame that shows the needle.
     pub fn needle(&self) -> usize {
-        self.needle.frame(self.swing.x())
+        self.needle.look(self.along, self.swing.x()).frame
     }
-    /// The thread from the scarf to the ball once the needle has moved on by `lead`.
+    /// The thread from the needle to the ball once the needle has moved on by `lead`.
     pub fn yarn(&self, lead: Point) -> [Point; NODES] {
         let mut yarn = self.thread;
         for (i, node) in yarn.iter_mut().enumerate() {
@@ -167,20 +194,38 @@ impl Chase {
     }
 
     fn advance(&mut self, now: Instant) {
-        if self.settled {
-            // Whole steps keep the result independent of who asks when.
-            let steps = now.saturating_duration_since(self.clock).as_nanos()
-                / STEP.as_nanos();
-            self.clock += STEP * steps.min(u128::from(u32::MAX)) as u32;
-            return;
-        }
-        if now.saturating_duration_since(self.clock) > ABSENCE {
+        if !self.settled && now.saturating_duration_since(self.clock) > ABSENCE
+        {
             self.clock = now - ABSENCE;
         }
-        while !self.settled && self.clock + STEP <= now {
+        loop {
+            // The double needle takes over at its own time, whoever asks and whenever.
+            let next = self.edge.pending(self.along);
+            if let Some((axis, from)) = next.filter(|(_, from)| *from <= now)
+                && (self.settled || from <= self.clock + STEP)
+            {
+                if self.settled {
+                    self.skip(from);
+                }
+                self.take(Some(axis));
+            }
+            if self.settled {
+                return self.skip(now);
+            }
+            if self.clock + STEP > now {
+                return;
+            }
             self.clock += STEP;
             self.step();
         }
+    }
+
+    /// Pass over a time in which nothing moves.
+    fn skip(&mut self, to: Instant) {
+        // Whole steps keep the result independent of who asks when.
+        let steps = to.saturating_duration_since(self.clock).as_nanos()
+            / STEP.as_nanos();
+        self.clock += STEP * steps.min(u128::from(u32::MAX)) as u32;
     }
 
     fn step(&mut self) {

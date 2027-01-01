@@ -212,3 +212,124 @@ export function drawNeedle(c: Ctx, scale: number, swing: number) {
   });
   c.restore();
 }
+
+// Over an edge that can be resized the needle has two points, its middle at the pointer, and a few
+// even turns of yarn around it instead of the scarf.
+export const AXES = ['ew', 'ns', 'nwse', 'nesw'] as const;
+type Axis = (typeof AXES)[number];
+const ANGLE: Record<Axis, number> = {
+  ew: 0,
+  ns: Math.PI / 2,
+  nwse: Math.PI / 4,
+  nesw: -Math.PI / 4,
+};
+/** From the middle to each point, half the thickness of the shaft and the length of a point. */
+const ARM = 21,
+  THICK = 2,
+  POINT = 12,
+  YARN = 2;
+/** The turns are all alike: how many, how far apart, how far they lean and how far they stand out. */
+const COUNT = 5,
+  PITCH = 3.6,
+  LEAN = 1.1,
+  OUT = 3.3;
+/** Turns from back to front: upper end, lower end. */
+const TURNS = Array.from({ length: COUNT }, (_, i): [Point, Point] => {
+  const x = (i - (COUNT - 1) / 2) * PITCH;
+  return [
+    [x - LEAN, -OUT],
+    [x + LEAN, OUT],
+  ];
+});
+const LAST = TURNS.length - 1;
+/** The end of a turn that is at the lower side once the needle is turned. */
+const EXIT: Record<Axis, Point> = {
+  ew: TURNS[LAST][1],
+  ns: TURNS[LAST][0],
+  nwse: TURNS[LAST][1],
+  nesw: TURNS[0][1],
+};
+/** Where the thread leaves the winding, seen from the pointer. */
+export function winding(axis: Axis): Point {
+  const [x, y] = EXIT[axis],
+    cs = Math.cos(ANGLE[axis]),
+    sn = Math.sin(ANGLE[axis]);
+  return [x * cs - y * sn, x * sn + y * cs];
+}
+
+function points(c: Ctx) {
+  c.beginPath();
+  c.moveTo(-ARM, 0);
+  for (const s of [-1, 1]) {
+    const bend = s * (ARM - POINT * 0.55),
+      full = s * (ARM - POINT);
+    c.quadraticCurveTo(bend, s * THICK * 0.8, full, s * THICK);
+    c.lineTo(-full, s * THICK);
+    c.quadraticCurveTo(-bend, s * THICK * 0.8, -s * ARM, 0);
+  }
+  c.closePath();
+}
+function turnOfYarn(c: Ctx, [[ax, ay], [bx, by]]: [Point, Point]) {
+  c.beginPath();
+  c.moveTo(ax, ay);
+  c.bezierCurveTo(ax + 1.8, ay * 0.4, bx + 1, by * 0.3, bx, by);
+  c.stroke();
+}
+
+export function drawDouble(c: Ctx, scale: number, axis: Axis) {
+  c.save();
+  c.scale(scale, scale);
+  c.lineJoin = c.lineCap = 'round';
+  c.save();
+  c.rotate(ANGLE[axis]);
+  const border = (width: number, color: string) => {
+    c.fillStyle = c.strokeStyle = color;
+    c.lineWidth = width;
+    points(c);
+    c.stroke();
+    c.fill();
+    c.lineWidth = YARN + width;
+    for (const turn of TURNS) turnOfYarn(c, turn);
+  };
+  c.save();
+  c.shadowColor = '#0005';
+  c.shadowBlur = 2.4 * scale;
+  c.shadowOffsetY = scale;
+  border(4.4, '#fff');
+  c.restore();
+  border(1.7, INK);
+  inside(c, points, () => {
+    c.fillStyle = WOOD;
+    c.fillRect(-ARM, -THICK, ARM * 2, THICK * 2);
+    c.fillStyle = LIGHT;
+    c.fillRect(-ARM, -THICK, ARM * 2, THICK * 0.8);
+    c.fillStyle = SHADE;
+    c.fillRect(-ARM, THICK * 0.4, ARM * 2, THICK);
+    for (const s of [-1, 1]) {
+      const tip = c.createLinearGradient(s * ARM, 0, s * (ARM - POINT), 0);
+      tip.addColorStop(0, TIP);
+      tip.addColorStop(0.3, TIP);
+      tip.addColorStop(1, `${TIP}00`);
+      c.fillStyle = tip;
+      c.fillRect(s > 0 ? 0 : -ARM, -THICK, ARM, THICK * 2);
+    }
+  });
+  for (const turn of TURNS) {
+    c.strokeStyle = DEEP;
+    c.lineWidth = YARN + 1.1;
+    turnOfYarn(c, turn);
+    c.strokeStyle = CORAL;
+    c.lineWidth = YARN;
+    turnOfYarn(c, turn);
+  }
+  c.restore();
+  // The last turn runs on into the thread, across the white border, towards where the ball rests.
+  const [x, y] = winding(axis);
+  c.beginPath();
+  c.moveTo(x, y);
+  c.lineTo(x + 2.6, y + 3.2);
+  c.strokeStyle = CORAL;
+  c.lineWidth = 1.7;
+  c.stroke();
+  c.restore();
+}

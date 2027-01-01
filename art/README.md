@@ -14,8 +14,9 @@ Everything in [paper/](paper/) is code. No model, texture or font is involved.
 | [poses.ts](paper/poses.ts)       | Sitting, slapping, hugging, juggling, sleeping and braking: joints, thickness, paws, chest      |
 | [run-keys.ts](paper/run-keys.ts) | Eight key poses of one gallop stride                                                            |
 | [clips.ts](paper/clips.ts)       | How each movement plays, the bridges between them, and the rules that lead from one to the next |
-| [draw.ts](paper/draw.ts)         | Joints to paper: skin, face, whiskers, yarn, cream gaps and the white border                    |
-| [needle.ts](paper/needle.ts)     | The needle, its scarf and where the thread is tied                                              |
+| [draw.ts](paper/draw.ts)         | Joints to paper: skin, face, whiskers, cream gaps and the white border                          |
+| [ball.ts](paper/ball.ts)         | The ball of yarn and its loose end                                                              |
+| [needle.ts](paper/needle.ts)     | The needle with its scarf, the double-pointed one and where the thread is tied                  |
 | [sheet.ts](paper/sheet.ts)       | Runs in the browser: draws and trims single frames for the packer                               |
 | [pack.ts](paper/pack.ts)         | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames`            |
 

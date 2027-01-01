@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { looseEnd } from './ball.ts';
 import { finish, theme } from './clips.ts';
 import { LEGS } from './skeleton.ts';
 
@@ -24,6 +25,11 @@ function places(f: Frame) {
 }
 const jump = (a: Frame, b: Frame) =>
   Math.max(...places(a).map((v, i) => Math.abs(v - places(b)[i])));
+// Where the loose end of the yarn is, mirrored when `side` is -1.
+const yarn = (f: Frame, side = 1) =>
+  looseEnd(finish(f), 8).map(([x, y]) => [x * side, y]);
+const slip = (a: number[][], b: number[][]) =>
+  Math.max(...a.map(([x, y], i) => Math.hypot(x - b[i][0], y - b[i][1])));
 const variants = (id: string) =>
   Math.max(
     1,
@@ -59,6 +65,12 @@ test('every seam moves no joint further than the gallop itself does in a frame',
         jump(last, first) <= stride,
         `${id}[${e}] to ${s.then.go}: ${jump(last, first).toFixed(1)} of ${stride.toFixed(1)}`,
       );
+      // A turn ends with the whole picture mirrored, and so does what comes after it.
+      const end = slip(yarn(last), yarn(first, s.flip ? -1 : 1));
+      assert.ok(
+        end <= stride,
+        `loose end, ${id}[${e}] to ${s.then.go}: ${end.toFixed(1)}`,
+      );
     }
   for (const [id, s] of Object.entries(states))
     for (const r of s.on ?? [])
@@ -68,6 +80,11 @@ test('every seam moves no joint further than the gallop itself does in a frame',
         assert.ok(
           jump(from, into) <= stride * 1.35,
           `${id}[${e}] into ${r.go}: ${jump(from, into).toFixed(1)}`,
+        );
+        const end = slip(yarn(from), yarn(into));
+        assert.ok(
+          end <= stride * 1.35,
+          `loose end, ${id}[${e}] into ${r.go}: ${end.toFixed(1)}`,
         );
       }
 });
@@ -80,6 +97,14 @@ test('no frame inside a clip jumps', () => {
           frames[s.first + e * s.count + i],
         );
         assert.ok(d < 100, `${id}[${e}] frame ${i}: ${d.toFixed(1)}`);
+        const end = slip(
+          yarn(frames[s.first + e * s.count + i - 1]),
+          yarn(frames[s.first + e * s.count + i]),
+        );
+        assert.ok(
+          end < 30,
+          `loose end, ${id}[${e}] frame ${i}: ${end.toFixed(1)}`,
+        );
       }
 });
 test('the painter gets finite numbers', () => {
@@ -91,4 +116,37 @@ test('the painter gets finite numbers', () => {
       ),
     );
   }
+});
+test('the loose end lies curled ahead, is drawn in and trails behind', () => {
+  const at = (loose: number, turn = 0, spin = 0) =>
+    looseEnd({ loose, turn, spin }).map((p) =>
+      p.map((v) => Math.round(v * 10) / 10 + 0),
+    );
+  // It starts under the ball, whose radius is 32.
+  assert.deepEqual(at(1)[0], [0, 27]);
+  assert.deepEqual(at(-1)[0], [0, 27]);
+  assert.deepEqual(at(1).at(-1), [49, 13]);
+  // 68 back, and 4 up plus 5 sin 5 = -4.8.
+  assert.deepEqual(at(-1).at(-1), [-68, 18.2]);
+  assert.ok(at(0).every(([x, y]) => x === 0 && y === 27));
+  assert.deepEqual(at(1, 1).at(-1), [-49, 13]);
+  assert.ok(at(1, 0.5).every(([x]) => x === 0));
+  // It does not turn with the ball.
+  assert.deepEqual(at(1, 0, 2), at(1));
+});
+test('the loose end rests curled and trails while the ball rolls', () => {
+  const of = (id: string) => {
+    const s = states[id];
+    return frames.slice(s.first, s.first + s.count).map((f) => finish(f).loose);
+  };
+  for (const id of ['sit', 'sleep', 'pat'])
+    assert.ok(
+      of(id).every((v) => v === 1),
+      id,
+    );
+  for (const id of ['run', 'brake', 'turn'])
+    assert.ok(
+      of(id).every((v) => v === -1),
+      id,
+    );
 });

@@ -40,22 +40,25 @@ const PATH: [seconds: number, at: (k: number) => Point][] = [
     (k) => [240 - 110 * Math.cos(2 * TAU * k), 70 + 55 * Math.sin(2 * TAU * k)],
   ],
   [0.9, (k) => [130 + 110 * ease(k), 70]],
+  [2.4, (k) => [240 + 50 * Math.sin(TAU * ease(k)), 70]],
   [1.2, () => [240, 70]],
   [2, (k) => [240 + 6 * Math.sin(k * 40), 70 + 4 * Math.cos(k * 31)]],
   [30, () => [240, 70]],
 ];
 const EVENTS: [at: number, what: string][] = [
-  [8.2, 'button'],
+  [7.5, 'ew-resize'],
+  [9.7, 'default'],
+  [10.6, 'button'],
   ...Array.from({ length: 5 }, (_, i): [number, string] => [
-    10.8 + i * 0.35,
+    13.2 + i * 0.35,
     'scroll',
   ]),
   ...Array.from({ length: 24 }, (_, i): [number, string] => [
-    12.6 + i * 0.08,
+    15 + i * 0.08,
     'scroll',
   ]),
 ];
-const END = 28.5;
+const END = 30.9;
 function pointer(t: number): Point {
   for (const [length, at] of PATH) {
     if (t < length) return at(t / length);
@@ -125,9 +128,28 @@ function picture([px, py]: Point) {
   return out;
 }
 
+const micros = () => Math.round(performance.now() * 1000);
+
+/** What niri says about a click, a notch of the wheel or a new cursor shape. */
+function report(what: string) {
+  if (what === 'button')
+    return { button: { t: micros(), code: 272, down: true } };
+  if (what === 'scroll')
+    return {
+      scroll: {
+        t: micros(),
+        source: 'wheel',
+        x: 0,
+        y: 15,
+        x120: null,
+        y120: 120,
+      },
+    };
+  return { look: { visible: true, shape: what } };
+}
+
 const server = createServer((kitten) => {
   const say = (message: object) => kitten.write(`${JSON.stringify(message)}\n`);
-  const micros = () => Math.round(performance.now() * 1000);
   let inbox = Buffer.alloc(0),
     last: Point = [0, 0],
     shot = 0,
@@ -180,20 +202,7 @@ const server = createServer((kitten) => {
       last = at;
     }
     for (; event < EVENTS.length && EVENTS[event][0] <= t; event++)
-      say(
-        EVENTS[event][1] === 'button'
-          ? { button: { t: micros(), code: 272, down: true } }
-          : {
-              scroll: {
-                t: micros(),
-                source: 'wheel',
-                x: 0,
-                y: 15,
-                x120: null,
-                y120: 120,
-              },
-            },
-      );
+      say(report(EVENTS[event][1]));
     if (asked) {
       asked = false;
       say({ frame: { t: micros(), next: micros() + 10000 } });
