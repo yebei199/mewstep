@@ -12,6 +12,9 @@ Click to make it slap the ball, or leave it alone for a nap.
 
 ![The kitten chases a ball of yarn tied to a scarf on a knitting needle, runs in circles, hugs the ball, juggles it and falls asleep](https://github.com/yebei199/mewstep/releases/download/v0.4.0/preview.webp)
 
+While you type, the kitten turns faint so that you can read under it, until
+you touch the mouse again.
+
 The thread has some slack, so the kitten sits still while you aim. It rests to
 the lower right of the point and leaves the target visible. It is 64 px tall
 and a small program of its own. It uses no browser and reads no

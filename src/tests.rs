@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::chase::Chase;
+use crate::fade::Fade;
 use crate::graph::{Manifest, When};
 use crate::playback::{Input, Player};
-use crate::theme::Pose;
+use crate::theme::{Picture, Pose};
 use crate::trail::Trail;
 
 fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
@@ -648,16 +649,33 @@ fn kitten() -> (
     BufReader<UnixStream>,
     std::thread::JoinHandle<std::result::Result<End, String>>,
 ) {
+    kitten_with(Theme::builtin().unwrap())
+}
+
+fn kitten_with(
+    theme: Theme,
+) -> (
+    BufReader<UnixStream>,
+    std::thread::JoinHandle<std::result::Result<End, String>>,
+) {
     let (ours, theirs) = UnixStream::pair().unwrap();
     ours.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let companion = Companion::new(theirs, Theme::builtin().unwrap());
+    let companion = Companion::new(theirs, theme);
     let kitten =
         std::thread::spawn(move || companion.run().map_err(|e| e.to_string()));
     (BufReader::new(ours), kitten)
 }
 
+fn say(niri: &mut BufReader<UnixStream>, message: Value) {
+    writeln!(niri.get_mut(), "{message}").unwrap();
+}
+
 /// Pictures sent to a pretended niri: their headers, with the payload checked and dropped.
 fn next_header(niri: &mut BufReader<UnixStream>) -> Value {
+    next_message(niri).0
+}
+
+fn next_message(niri: &mut BufReader<UnixStream>) -> (Value, Vec<u8>) {
     let mut line = String::new();
     niri.read_line(&mut line).unwrap();
     let header: Value = serde_json::from_str(&line).unwrap();
@@ -669,15 +687,12 @@ fn next_header(niri: &mut BufReader<UnixStream>) -> Value {
         assert_eq!(payload.len() as u64, area * 4);
         assert!(payload.iter().any(|b| *b > 0));
     }
-    header
+    (header, payload)
 }
 
 #[test]
 fn the_kitten_talks_to_niri() {
     let (mut niri, kitten) = kitten();
-    let say = |niri: &mut BufReader<UnixStream>, message: Value| {
-        writeln!(niri.get_mut(), "{message}").unwrap();
-    };
     say(&mut niri, json!({"hello": {"protocol": 1}}));
     say(&mut niri, json!({"news": {"from": "the future"}}));
     say(&mut niri, json!({"output": {"scale": 1.5}}));
@@ -735,6 +750,277 @@ fn the_kitten_talks_to_niri() {
     }
     say(&mut niri, json!({"bye": {"reason": "replaced"}}));
     assert!(matches!(kitten.join().unwrap(), Ok(End::Replaced)));
+}
+
+/// The layer and the highest alpha of the next picture.
+fn next_alpha(niri: &mut BufReader<UnixStream>) -> (u64, u8) {
+    loop {
+        let (header, pixels) = next_message(niri);
+        if let Some(layer) = header["image"]["layer"].as_u64() {
+            let alpha = pixels.as_chunks::<4>().0.iter().map(|p| p[3]).max();
+            return (layer, alpha.unwrap());
+        }
+    }
+}
+
+/// The highest alpha of the next picture of the scene. The needle is never faint.
+fn scene_alpha(niri: &mut BufReader<UnixStream>) -> u8 {
+    loop {
+        match next_alpha(niri) {
+            (0, alpha) => return alpha,
+            (_, alpha) => assert_eq!(alpha, 255, "the needle"),
+        }
+    }
+}
+
+/// 0.3 of 255 is 76.5.
+fn faint(alpha: u8) -> bool {
+    (76..=77).contains(&alpha)
+}
+
+/// Read until the scene looks like this. Returns what it looked like on the way.
+fn scenes_until(
+    niri: &mut BufReader<UnixStream>,
+    done: fn(u8) -> bool,
+) -> Vec<u8> {
+    let mut seen = vec![];
+    while seen.len() < 300 {
+        let alpha = scene_alpha(niri);
+        if done(alpha) {
+            return seen;
+        }
+        seen.push(alpha);
+    }
+    panic!("{seen:?}");
+}
+
+#[test]
+fn typing_makes_the_scene_faint_until_the_mouse_is_used() {
+    let (mut niri, kitten) = kitten();
+    let point = |niri: &mut BufReader<UnixStream>, x: u64| {
+        say(niri, json!({"motion": {"x": x, "y": 300}}));
+    };
+    let type_three = |niri: &mut BufReader<UnixStream>| {
+        for _ in 0..3 {
+            say(niri, json!({"typing": {}}));
+        }
+    };
+    say(&mut niri, json!({"look": {"visible": true}}));
+    point(&mut niri, 500);
+    assert_eq!(scene_alpha(&mut niri), 255);
+
+    type_three(&mut niri);
+    let way = scenes_until(&mut niri, faint);
+    assert!(way.is_sorted_by(|a, b| a >= b), "{way:?}");
+    let between = way.iter().filter(|a| (78..255).contains(*a)).count();
+    assert!(between >= 3, "{way:?}");
+
+    // Both layers are drawn again for another scale. The needle stays as it was.
+    say(&mut niri, json!({"output": {"scale": 2}}));
+    let needle = loop {
+        match next_alpha(&mut niri) {
+            (0, alpha) => assert!(faint(alpha), "{alpha}"),
+            (_, alpha) => break alpha,
+        }
+    };
+    assert_eq!(needle, 255);
+
+    // A bumped desk, the end of a scroll and a released button are no use of the mouse.
+    point(&mut niri, 502);
+    say(&mut niri, json!({"scroll": {"x": 0, "y": 0}}));
+    say(&mut niri, json!({"button": {"down": false}}));
+    // More pictures than can wait in the socket.
+    for _ in 0..30 {
+        let alpha = scene_alpha(&mut niri);
+        assert!(faint(alpha), "{alpha}");
+    }
+
+    for mouse in [
+        json!({"motion": {"x": 506, "y": 300}}),
+        json!({"scroll": {"x": 0, "y": 15}}),
+        json!({"button": {"down": true}}),
+    ] {
+        type_three(&mut niri);
+        scenes_until(&mut niri, faint);
+        say(&mut niri, mouse);
+        scenes_until(&mut niri, |alpha| alpha == 255);
+    }
+    say(&mut niri, json!({"bye": {"reason": "replaced"}}));
+    // The rest of a picture may still be on its way.
+    drop(niri);
+    assert!(matches!(kitten.join().unwrap(), Ok(End::Replaced)));
+}
+
+/// Read until the scene looks like this and count the requests for a refresh on the way.
+fn frames_until(
+    niri: &mut BufReader<UnixStream>,
+    done: fn(u8) -> bool,
+) -> usize {
+    let mut frames = 0;
+    for _ in 0..600 {
+        let (header, pixels) = next_message(niri);
+        if header.get("frame").is_some() {
+            frames += 1;
+        } else if header["image"]["layer"] == 0
+            && done(pixels.iter().skip(3).step_by(4).copied().max().unwrap())
+        {
+            return frames;
+        }
+    }
+    panic!("no such scene, {frames} requests");
+}
+
+/// Read everything until nothing arrives for a while. Returns the number of messages.
+fn until_silent(niri: &mut BufReader<UnixStream>) -> usize {
+    niri.get_ref().set_read_timeout(Some(MS * 300)).unwrap();
+    let mut messages = 0;
+    while !niri.buffer().is_empty() || niri.fill_buf().is_ok() {
+        next_header(niri);
+        messages += 1;
+        assert!(messages < 600, "it does not stop");
+    }
+    messages
+}
+
+/// With artwork that never changes its pose, only the fade itself makes the kitten draw.
+#[test]
+fn a_fade_draws_in_step_with_the_screen_and_then_rests() {
+    let (manifest, images) = pair(1.);
+    let (mut niri, kitten) = kitten_with(theme(manifest, &images).unwrap());
+    let look = json!({"look": {"visible": true}});
+    let motion = json!({"motion": {"x": 500, "y": 300}});
+    writeln!(niri.get_mut(), "{look}\n{motion}").unwrap();
+    until_silent(&mut niri);
+    for _ in 0..3 {
+        say(&mut niri, json!({"typing": {}}));
+    }
+    // A fifth of a second at 60 Hz.
+    let during = frames_until(&mut niri, faint);
+    assert!(during >= 6, "{during}");
+    // At most the request of the last round, and of one more to see that it is over.
+    let after = until_silent(&mut niri);
+    assert!(after <= 2, "{after}");
+    drop(niri);
+    assert!(kitten.join().unwrap().is_ok());
+}
+
+/// Press a key at each of these times.
+fn keys(fade: &mut Fade, epoch: Instant, at: &[u32]) {
+    for ms in at {
+        fade.key(epoch + MS * *ms);
+    }
+}
+
+#[test]
+fn three_keys_in_a_row_are_typing() {
+    for (at, typing) in [
+        (&[0, 100][..], false),
+        (&[0, 100, 200], true),
+        (&[0, 1000, 2000], true),
+        (&[0, 1001, 1100], false),
+        (&[0, 100, 1101], false),
+        (&[0, 1001, 1100, 1200], true),
+    ] {
+        let (mut fade, epoch) = (Fade::default(), Instant::now());
+        keys(&mut fade, epoch, at);
+        let alpha = fade.alpha(epoch + MS * 5000);
+        assert_eq!(faint(alpha), typing, "{at:?}: {alpha}");
+        assert!(typing || alpha == 255, "{at:?}: {alpha}");
+    }
+}
+
+/// Somebody typed at the start of the clock that comes with it.
+fn typed() -> (Fade, Instant, impl Fn(u32) -> Instant) {
+    let (mut fade, epoch) = (Fade::default(), Instant::now());
+    keys(&mut fade, epoch, &[0, 0, 0]);
+    (fade, epoch, move |ms| epoch + MS * ms)
+}
+
+#[test]
+fn fading_takes_a_fifth_of_a_second_and_returning_less() {
+    let (mut fade, epoch, at) = typed();
+    // Halfway from 1 to 0.3 is 0.65, which is 166 of 255. Further keys do not start over.
+    keys(&mut fade, epoch, &[50, 100]);
+    assert_eq!((fade.alpha(at(0)), fade.alpha(at(100))), (255, 166));
+    assert!(fade.runs(at(199)));
+    assert!(faint(fade.alpha(at(201))) && !fade.runs(at(201)));
+    // No timeout.
+    assert!(faint(fade.alpha(at(3_600_000))));
+    fade.mouse(at(5000));
+    assert!(faint(fade.alpha(at(5000))));
+    assert_eq!(fade.alpha(at(5060)), 166);
+    assert!(fade.runs(at(5119)));
+    assert_eq!(fade.alpha(at(5121)), 255);
+    assert!(!fade.runs(at(5121)));
+}
+
+#[test]
+fn a_fade_turns_back_from_where_it_is() {
+    let (mut fade, epoch, at) = typed();
+    fade.mouse(at(100));
+    // From 0.65 at 0.7 in 120 ms: 0.825 after 30 ms.
+    assert_eq!(fade.alpha(at(100)), 166);
+    assert_eq!(fade.alpha(at(130)), 210);
+    // The mouse ended the typing, so it takes three keys again.
+    keys(&mut fade, epoch, &[130, 130]);
+    assert_eq!(fade.alpha(at(145)), 255 - 22);
+    keys(&mut fade, epoch, &[145]);
+    // From 0.9125 at 0.7 in 200 ms: 0.5625 after 100 ms.
+    assert_eq!(fade.alpha(at(145)), 233);
+    assert_eq!(fade.alpha(at(245)), 143);
+}
+
+#[test]
+fn only_more_than_a_bump_of_the_pointer_ends_typing() {
+    let epoch = Instant::now();
+    let at = |ms: u32| epoch + MS * ms;
+    // Places after typing at (100, 100), and whether the last one is still a bump.
+    for (places, bump) in [
+        (&[[103., 100.]][..], true),
+        (&[[102., 102.]], true),
+        (&[[102., 100.], [98., 100.], [100., 103.]], true),
+        (&[[103.1, 100.]], false),
+        (&[[102., 100.], [104., 100.]], false),
+        (&[[97.5, 98.]], false),
+    ] {
+        let mut fade = Fade::default();
+        fade.point([100., 100.], epoch);
+        keys(&mut fade, epoch, &[0, 0, 0]);
+        for place in places {
+            fade.point(*place, at(1000));
+        }
+        assert_eq!(faint(fade.alpha(at(2000))), bump, "{places:?}");
+    }
+    // Measured from where the pointer was at the last key press.
+    let mut fade = Fade::default();
+    fade.point([100., 100.], epoch);
+    keys(&mut fade, epoch, &[0, 0, 0]);
+    fade.point([102., 100.], at(500));
+    keys(&mut fade, epoch, &[600]);
+    fade.point([104., 100.], at(700));
+    assert!(faint(fade.alpha(at(1000))));
+    // Moving the mouse between two presses ends the row.
+    let mut fade = Fade::default();
+    fade.point([100., 100.], epoch);
+    keys(&mut fade, epoch, &[0, 0]);
+    fade.point([110., 100.], at(100));
+    keys(&mut fade, epoch, &[200]);
+    assert_eq!(fade.alpha(at(1000)), 255);
+}
+
+#[test]
+fn a_faded_picture_stays_premultiplied() {
+    let picture = || Picture {
+        width: 2,
+        height: 1,
+        x: -3,
+        y: 4,
+        pixels: vec![255, 100, 0, 255, 128, 64, 0, 128],
+    };
+    assert_eq!(picture().faded(255).pixels, picture().pixels);
+    let faded = picture().faded(77);
+    assert_eq!(faded.pixels, [77, 30, 0, 77, 39, 19, 0, 39]);
+    assert_eq!((faded.width, faded.x, faded.y), (2, -3, 4));
 }
 
 /// Failing here would make the service restart and take the pointer back.

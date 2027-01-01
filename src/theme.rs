@@ -50,6 +50,17 @@ impl Picture {
         }
     }
 
+    /// Make the whole picture this opaque, where 255 leaves it as it is.
+    pub fn faded(mut self, opacity: u8) -> Self {
+        if opacity < u8::MAX {
+            let opacity = u16::from(opacity);
+            for channel in &mut self.pixels {
+                *channel = ((u16::from(*channel) * opacity + 127) / 255) as u8;
+            }
+        }
+        self
+    }
+
     /// One picture that shows both, with `top` covering this one.
     pub fn under(&self, top: &Self, scale: i32) -> Self {
         let (x, y) = (self.x.min(top.x), self.y.min(top.y));
