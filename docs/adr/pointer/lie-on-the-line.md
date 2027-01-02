@@ -22,9 +22,12 @@ edge. The ball stays at the needle.
 - Mouse motion of more than 12 px, a click, scrolling, a lost caret or 30
   seconds without a key send it back to the ball. If the pointer is hidden by
   then, it disappears like the pointer.
-- Less than 200 px above the lower edge of the screen, candidates of an input
+- Less than 290 px above the lower edge of the screen, candidates of an input
   method may open above the line. There it lies wholly to the left of the caret,
-  past the edge of the screen if it must.
+  past the edge of the screen if it must. Near the right edge the candidates move
+  to the left, so it waits 540 px from that edge until the next line. niri does not
+  say where they are. The numbers are for eight rows in Rime: 256 px high and up to
+  530 wide, plus a row for the typed letters in applications that do not show them.
 - At the left edge of the screen it lies with its tail at the edge, and the text
   comes to it. It stays away from a line that leaves no room for its ears.
 

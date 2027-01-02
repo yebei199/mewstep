@@ -44,7 +44,8 @@ The kitten runs after a goal: its ball, or a place at the caret.
 | --- | --- |
 | Anywhere else | Head above the caret, nothing below the upper edge of the line |
 | Near the left edge of the screen | Tail at the edge, head ahead of the text, which comes to it |
-| Less than 200 px above the lower edge | Left of the caret, even past the edge, with the whole head in sight. Candidates open above the line there |
+| Less than 290 px above the lower edge | Left of the caret, even past the edge, with the whole head in sight. Candidates open above the line there |
+| There, and less than 540 px from the right edge | It waits 540 px from that edge, because the candidates move to the left |
 | Too close to the upper edge for its ears | Not at all |
 
 The edges are those of a screen the pointer has been on. niri does not say which

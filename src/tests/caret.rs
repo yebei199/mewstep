@@ -70,13 +70,24 @@ fn near_the_left_edge_it_lies_whole_and_the_text_comes_to_it() {
 
 #[test]
 fn low_on_the_screen_it_leaves_the_way_up_to_the_candidates() {
-    // The line ends 200 above the edge of the screen, then 199.
-    assert_eq!(first(&spot(400., 780., true), 1.), Some([368., 775.]));
+    // The line ends 290 above the edge of the screen, then 289.
+    assert_eq!(first(&spot(400., 690., true), 1.), Some([368., 685.]));
     // Its right end is 55 from its middle and 6 from the caret.
-    assert_eq!(first(&spot(400., 781., true), 1.), Some([339., 776.]));
+    assert_eq!(first(&spot(400., 691., true), 1.), Some([339., 686.]));
     assert_eq!(first(&spot(60., 900., true), 1.), Some([-1., 895.]));
     // At the left edge its back is out of sight, but not its face, which begins 15 from its middle.
     assert_eq!(first(&spot(40., 900., true), 1.), Some([-15., 895.]));
+}
+
+#[test]
+fn low_and_near_the_right_edge_it_waits_where_the_candidates_cannot_reach() {
+    // 540 wide, they may begin at 460.
+    for x in [460., 461., 700., 990.] {
+        let place = first(&spot(x, 900., true), 1.);
+        assert_eq!(place, Some([399., 895.]), "{x}");
+    }
+    // Higher up they open below the line, and it stays at the caret.
+    assert_eq!(first(&spot(990., 300., true), 1.), Some([958., 295.]));
 }
 
 #[test]
@@ -240,8 +251,8 @@ fn beside(x: f64, y: f64) -> [f64; 2] {
 #[test]
 fn it_runs_to_the_caret_and_lies_down() {
     for (x, y, way) in [
-        (900., 700., "sit-dash-about"),
-        (200., 700., "sit-dash"),
+        (900., 600., "sit-dash-about"),
+        (200., 600., "sit-dash"),
         // Almost straight above it, where it has to face right.
         (560., 300., "sit-dash-about"),
     ] {
@@ -285,35 +296,35 @@ fn settled(x: f64, y: f64) -> (Chase, Instant) {
 
 #[test]
 fn letters_do_not_disturb_it_and_one_shuffle_catches_up() {
-    let (mut chase, t) = settled(300., 700.);
+    let (mut chase, t) = settled(300., 600.);
     let start = middle(&mut chase, t);
     for i in 1..=8u32 {
         let now = t + MS * (i * 150);
-        chase.call(Some(&spot(300. + 8. * f64::from(i), 700., false)), now);
+        chase.call(Some(&spot(300. + 8. * f64::from(i), 600., false)), now);
         let (states, _) = watch(&mut chase, now, 148);
         assert_eq!(middle(&mut chase, now + MS * 148), start, "{i}");
         assert!(states.iter().all(|s| !s.contains("shuffle")), "{states:?}");
     }
     // The ninth letter is 72 ahead.
     let now = t + MS * 1350;
-    chase.call(Some(&spot(372., 700., false)), now);
+    chase.call(Some(&spot(372., 600., false)), now);
     let (states, _) = watch(&mut chase, now, 700);
     assert_eq!(states, ["lie", "lie-shuffle", "lie"]);
     let at = middle(&mut chase, now + MS * 700);
-    assert!(distance(at, beside(372., 700.)) < 0.01);
+    assert!(distance(at, beside(372., 600.)) < 0.01);
     assert!(!chase.moves());
 }
 
 #[test]
 fn a_new_line_takes_one_way() {
-    let (mut chase, t) = settled(700., 680.);
-    chase.call(Some(&spot(100., 700., true)), t);
+    let (mut chase, t) = settled(700., 580.);
+    chase.call(Some(&spot(100., 600., true)), t);
     let (states, longest) = watch(&mut chase, t, 2000);
     let ways = states.iter().filter(|s| *s == "dash").count();
     assert_eq!(ways, 1, "{states:?}");
     assert!(longest < 12., "{longest}");
     assert!(
-        distance(middle(&mut chase, t + MS * 2000), beside(100., 700.)) < 0.01
+        distance(middle(&mut chase, t + MS * 2000), beside(100., 600.)) < 0.01
     );
 }
 

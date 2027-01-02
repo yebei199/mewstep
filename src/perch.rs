@@ -11,9 +11,11 @@ const AHEAD: f64 = 64.;
 const BACK: f64 = 24.;
 /// Once the caret rests, the kitten comes closer than this. No way is shorter.
 const CLOSE: f64 = 4.;
-/// A list of candidates that finds less room than this below the line may open above it. In pixels
-/// of the screen.
-const CANDIDATES: f64 = 200.;
+/// How large a list of candidates may be, in pixels of the screen: eight rows below the typed
+/// letters, and English words with their Chinese glosses. Without room for it below the line it
+/// opens above, and without room to the right of the caret it moves to the left.
+const LIST_WIDTH: f64 = 540.;
+const LIST_HEIGHT: f64 = 290.;
 /// Above the line the kitten keeps this distance from the candidates.
 const MARGIN: f64 = 6.;
 
@@ -29,8 +31,11 @@ impl Area {
     pub fn bottom(&self) -> f64 {
         self.y + self.height
     }
+    fn right(&self) -> f64 {
+        self.x + self.width
+    }
     pub fn contains(&self, [x, y]: [f64; 2]) -> bool {
-        (self.x..self.x + self.width).contains(&x)
+        (self.x..self.right()).contains(&x)
             && (self.y..self.bottom()).contains(&y)
     }
 }
@@ -94,8 +99,10 @@ impl Lying {
     /// The best place for its middle. None if the ears would not fit on the screen.
     fn best(&self, spot: &Spot, unit: f64) -> Option<[f64; 2]> {
         let Spot { caret, screen, .. } = spot;
-        let low =
-            screen.is_some_and(|s| s.bottom() - caret.bottom() < CANDIDATES);
+        // Where the candidates begin if they open above the line.
+        let list = screen
+            .filter(|s| s.bottom() - caret.bottom() < LIST_HEIGHT)
+            .map(|s| caret.x.min(s.right() - LIST_WIDTH));
         let y = caret.y - self.edge * unit;
         if screen.is_some_and(|s| y + self.ears * unit < s.y) {
             return None;
@@ -103,9 +110,9 @@ impl Lying {
         // As far left as this part of the kitten fits on the screen.
         let from =
             |part: f64| screen.map_or(f64::NEG_INFINITY, |s| s.x - part * unit);
-        let x = if low {
-            // All of it stays left of the caret, if need be with its back past the edge.
-            (caret.x - (MARGIN + self.face) * unit).max(from(self.cheek))
+        let x = if let Some(list) = list {
+            // All of it stays left of them, if need be with its back past the edge.
+            (list - (MARGIN + self.face) * unit).max(from(self.cheek))
         } else {
             (spot.end() - self.caret * unit).max(from(self.tail))
         };
