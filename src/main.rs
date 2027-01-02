@@ -17,6 +17,7 @@ mod theme;
 mod thread;
 mod trail;
 mod writing;
+mod yarn;
 
 use std::io;
 use std::os::unix::net::UnixStream;

@@ -36,17 +36,67 @@ fn curve(knots: &[Point]) -> Vec<Point> {
     line
 }
 
-/// `unit` widens the line along with the kitten. The picture's position is global.
-pub fn draw(knots: &[Point], unit: f64, scale: i32) -> Picture {
+/// The smallest and the largest value.
+fn span(values: impl Iterator<Item = f64> + Clone) -> (f64, f64) {
+    let low = values.clone().fold(f64::INFINITY, f64::min);
+    (low, values.fold(f64::NEG_INFINITY, f64::max))
+}
+/// Width and height of the curve, without its own thickness.
+pub fn size(knots: &[Point]) -> Point {
+    let line = curve(knots);
+    [0, 1].map(|i| {
+        let (low, high) = span(line.iter().map(|p| p[i]));
+        high - low
+    })
+}
+/// The part of a line between two places along an axis.
+fn cut(line: &[Point], axis: usize, from: f64, to: f64) -> Vec<Point> {
+    let mut points = vec![];
+    for ends in line.windows(2) {
+        let (a, b) = (ends[0], ends[1]);
+        let long = b[axis] - a[axis];
+        let (start, end) = span([a[axis], b[axis]].into_iter());
+        if end < from || start > to {
+            continue;
+        }
+        if long == 0. {
+            points.extend([a, b]);
+            continue;
+        }
+        for place in [from, to] {
+            let t = ((place - a[axis]) / long).clamp(0., 1.);
+            points.push([0, 1].map(|i| a[i] + (b[i] - a[i]) * t));
+        }
+    }
+    points
+}
+
+/// Strip number `part.0` of `part.1`, side by side along the longer side of the curve. Across the
+/// screen they have far fewer pixels than one picture. `unit` widens the line along with the
+/// kitten. The place of the picture is global.
+pub fn draw(
+    knots: &[Point],
+    part: (usize, usize),
+    unit: f64,
+    scale: i32,
+) -> Picture {
     let line = curve(knots);
     let reach = BORDER / 2. * unit + 1.;
-    let span = |i: usize| {
-        let values = line.iter().map(|p| p[i]);
-        let low = values.clone().fold(f64::INFINITY, f64::min);
-        let high = values.fold(f64::NEG_INFINITY, f64::max);
+    let wide = |points: &[Point], i: usize| {
+        let (low, high) = span(points.iter().map(|p| p[i]));
         ((low - reach).floor() as i32, (high + reach).ceil() as i32)
     };
-    let ((left, right), (top, bottom)) = (span(0), span(1));
+    let mut sides = [wide(&line, 0), wide(&line, 1)];
+    let along = usize::from(sides[1].1 - sides[1].0 > sides[0].1 - sides[0].0);
+    let (low, high) = sides[along];
+    let parts = part.1 as i32;
+    let long = (high - low).max(parts);
+    let edge = |n: usize| low + long * n as i32 / parts;
+    sides[along] = (edge(part.0), edge(part.0 + 1));
+    let [from, to] = [part.0, part.0 + 1].map(|n| f64::from(edge(n)));
+    let inside = cut(&line, along, from - reach, to + reach);
+    sides[1 - along] = wide(&inside, 1 - along);
+    let [(left, right), (top, bottom)] = sides;
     let (width, height) = ((right - left) * scale, (bottom - top) * scale);
     let k = f64::from(scale);
     let place = |p: Point| {
@@ -65,7 +115,7 @@ pub fn draw(knots: &[Point], unit: f64, scale: i32) -> Picture {
         let long = (dx * dx + dy * dy).max(1e-6);
         let range = |a: f32, b: f32, most: i32| {
             let from = (a.min(b) - near).max(0.) as i32;
-            from..((a.max(b) + near) as i32 + 1).min(most)
+            from..((a.max(b) + near).max(-1.) as i32 + 1).min(most)
         };
         for y in range(a[1], b[1], height) {
             for x in range(a[0], b[0], width) {
@@ -81,14 +131,17 @@ pub fn draw(knots: &[Point], unit: f64, scale: i32) -> Picture {
     let cover = |d: f32, wide: f64| {
         ((wide * unit * k / 2.) as f32 - d + 0.5).clamp(0., 1.)
     };
-    let mut pixels = Vec::with_capacity(distance.len() * 4);
-    for d in distance {
+    let mut pixels = vec![0; distance.len() * 4];
+    for (pixel, d) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(distance) {
+        if d > near {
+            continue;
+        }
         let yarn = cover(d, WIDTH);
         let paper = cover(d, BORDER) * OPACITY * (1. - yarn);
-        for channel in CORAL {
-            pixels.push((channel * yarn + 255. * paper + 0.5) as u8);
+        let all = [CORAL[0], CORAL[1], CORAL[2], 255.];
+        for (channel, color) in pixel.iter_mut().zip(all) {
+            *channel = (color * yarn + 255. * paper + 0.5) as u8;
         }
-        pixels.push((255. * (yarn + paper) + 0.5) as u8);
     }
     Picture {
         width,

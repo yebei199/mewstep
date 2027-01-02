@@ -1,5 +1,5 @@
 // 画：把关节变成一张张纸片叠起来。全部是代码算的，不需要任何图片。
-import { drawYarn } from './ball.ts';
+import { drawYarn, middle } from './ball.ts';
 import { open, spline } from './poses.ts';
 import type {
   Ctx,
@@ -41,14 +41,9 @@ const pivot = (turn: number): Point => [
   0.5,
 ];
 /** Where the middle of the kitten is, seen from the ball. It turns around the ball at this distance. */
-export const MIDDLE = -165;
-/** The fixed point of a picture, as a share of the canvas: the ball, or the middle of a kitten without one. */
-export function anchor({ cast, turn }: Pick<Picture, 'cast' | 'turn'>): Point {
-  const [x, y] = pivot(turn);
-  return cast === 'kitten'
-    ? [x + (MIDDLE * Math.cos(turn * Math.PI)) / SPAN, y]
-    : [x, y];
-}
+const MIDDLE = -165;
+/** The fixed point of a picture, as a share of the canvas. */
+export const anchor = ({ turn }: Pick<Picture, 'turn'>): Point => pivot(turn);
 
 function sheet(W: number): Layer {
   const c = document.createElement('canvas'),
@@ -550,7 +545,7 @@ export function render(
     a.drawImage(o, 0, 0);
   };
 
-  const { front, chin, under, cast } = frame,
+  const { front, chin, under } = frame,
     elsewhere = [...front, ...chin, ...under];
   const drawBib = () => {
     const bib = fill('bib', CREAM, (g) => {
@@ -611,7 +606,8 @@ export function render(
     // 球不跟着身体翻
     const ball = layer('ball', W);
     plain(ball.g);
-    drawYarn(ball.g, frame, k);
+    ball.g.translate(...middle(frame));
+    drawYarn(ball.g, frame);
     shade(ball);
     a.drawImage(ball, 0, 0);
   };
@@ -644,16 +640,23 @@ export function render(
       skull(g);
       for (const h of hairs) whisker(g, h, INK, 1.1);
     });
-    dark.g.setTransform(1, 0, 0, 1, 0, 0);
-    dark.g.globalCompositeOperation = 'destination-out';
-    dark.g.drawImage(art, 0, 0);
   };
-  if (cast !== 'ball') drawBody();
-  if (cast !== 'kitten') drawBall();
-  if (cast !== 'ball') {
+  const drawYarnAndPaws = () => {
+    drawBall();
     for (const n of front) paw(n);
+  };
+  drawBody();
+  if (frame.lifted) {
+    drawFace();
+    drawYarnAndPaws();
+  } else {
+    drawYarnAndPaws();
     drawFace();
   }
+  // Whiskers are dark only outside the picture.
+  dark.g.setTransform(1, 0, 0, 1, 0, 0);
+  dark.g.globalCompositeOperation = 'destination-out';
+  dark.g.drawImage(art, 0, 0);
 
   // 白边
   const halo = layer('halo', W),

@@ -20,8 +20,9 @@ const HERTZ: u32 = 240;
 const REPORTS: u32 = 4;
 /// Poses of the sitting kitten per second, and some patience.
 const POSES: usize = 30 + 3;
-/// The same for the kitten that lies at the caret.
-const LYING: usize = 15 + 3;
+/// The same for a kitten that plays with its ball on a line, and for one that sleeps there.
+const PLAYING: usize = 60 + 6;
+const NAPPING: usize = 15 + 3;
 const SECOND: Duration = Duration::from_secs(1);
 /// The kitten moves in steps of this length. Looking twice during one shows the same picture.
 const STEP: Duration = Duration::from_millis(4);
@@ -168,14 +169,15 @@ impl Stage {
             if i == HERTZ {
                 before = self.cost().cpu;
             }
-            // It also draws by itself when a refresh is long in coming.
-            self.said.try_iter().count();
+            // It also draws by itself when a refresh is long in coming. On a busy computer its
+            // scene may be here already and the request that belongs to it not yet.
+            let drawn = self.said.try_iter();
+            let mut scenes = drawn.filter(|s| matches!(s, Said::Scene)).count();
             self.say(json!({"frame": {}}));
             for _ in 0..REPORTS {
                 self.point();
                 sleep(SECOND / HERTZ / REPORTS);
             }
-            let mut scenes = 0;
             let ready = loop {
                 match self.said.recv_timeout(SECOND * 5).unwrap() {
                     Said::Scene => scenes += 1,
@@ -185,6 +187,35 @@ impl Stage {
             };
             assert!(scenes > 0 || i < HERTZ, "refresh {i} showed nothing new");
             sleep((ready + STEP).saturating_duration_since(Instant::now()));
+        }
+        (self.cost().cpu - before) / refreshes
+    }
+
+    /// Type on for this many refreshes, ten letters a second, with the kitten pushing its ball
+    /// after the caret. Returns the processor time for one refresh.
+    fn type_on(&mut self, caret: &mut Value, refreshes: u32) -> Duration {
+        let before = self.cost().cpu;
+        for i in 0..refreshes {
+            if i % (HERTZ / 10) == 0 {
+                caret["x"] = json!(caret["x"].as_f64().unwrap() + 8.);
+                self.say(json!({"typing": {}}));
+                self.say(json!({"caret": caret}));
+            }
+            self.say(json!({"frame": {}}));
+            sleep(SECOND / HERTZ);
+        }
+        (self.cost().cpu - before) / refreshes
+    }
+
+    /// Move the pointer to and fro by a pixel, far from the kitten, in each of so many refreshes.
+    /// Returns the processor time for one.
+    fn tremble(&mut self, refreshes: u32) -> Duration {
+        let before = self.cost().cpu;
+        for i in 0..refreshes {
+            let motion = json!({"x": 500 + i % 2, "y": 1100});
+            self.say(json!({"motion": motion}));
+            self.say(json!({"frame": {}}));
+            sleep(SECOND / HERTZ);
         }
         (self.cost().cpu - before) / refreshes
     }
@@ -241,23 +272,47 @@ fn the_kitten_keeps_up_and_costs_little() {
         assert_eq!((messages, cost.wakes), (0, 0), "a hidden kitten sleeps");
 
         // Somebody writes without touching the mouse.
-        let caret = json!({"x": 900, "y": 600, "width": 8, "height": 20, "scale": scale});
-        stage.say(json!({"caret": caret}));
+        let mut caret = json!({"x": 900, "y": 600, "width": 8, "height": 20, "scale": scale});
+        stage.say(json!({"caret": &caret}));
         for _ in 0..6 {
             stage.say(json!({"typing": {}}));
         }
-        sleep(SECOND * 3);
-        let (cost, pictures) = stage.watch(SECOND * 3);
+        // After five seconds it kicks its ball, after eleven it sleeps.
+        for (game, pause, poses, share) in
+            [("playing", 5, PLAYING, 10), ("napping", 3, NAPPING, 20)]
+        {
+            sleep(SECOND * pause);
+            let (cost, pictures) = stage.watch(SECOND * 3);
+            println!(
+                "scale {scale}, {game}: {pictures} pictures and {:?} in 3 s",
+                cost.cpu
+            );
+            let most = poses * 3;
+            assert!((1..=most).contains(&pictures), "{pictures} in 3 s");
+            assert!(cost.cpu < SECOND * 3 / share, "{:?} in 3 s", cost.cpu);
+        }
+
+        // Two seconds to set off and to read the frames of the push.
+        stage.type_on(&mut caret, HERTZ * 2);
+        stage.said.try_iter().count();
+        let each = stage.type_on(&mut caret, HERTZ * 3);
+        let pictures = stage.said.try_iter();
+        let pictures = pictures.filter(|s| matches!(s, Said::Scene)).count();
         println!(
-            "scale {scale}, lying: {pictures} pictures and {:?} in 3 s",
-            cost.cpu
+            "scale {scale}, pushing: {pictures} pictures in 3 s, {each:?} a refresh"
         );
-        assert!((1..=LYING * 3).contains(&pictures), "{pictures} in 3 s");
-        assert!(cost.cpu < SECOND * 3 / 20, "{:?} in 3 s", cost.cpu);
+        assert!(pictures > 200, "{pictures} pictures in 3 s: does it push?");
+        assert!(each < (SECOND / HERTZ).mul_f64(share), "{each:?} a refresh");
+        // The mouse trembles far away, and the thread leads all across the screen.
+        stage.say(json!({"look": {"visible": true}}));
+        let each = stage.tremble(HERTZ * 2);
+        println!("scale {scale}, trembling: {each:?} a refresh");
+        assert!(each < (SECOND / HERTZ).mul_f64(share), "{each:?} a refresh");
+        stage.say(json!({"look": {"visible": false}}));
         stage.say(json!({"caret": null}));
         sleep(SECOND / 4);
         let (cost, messages) = stage.watch(SECOND);
-        assert_eq!((messages, cost.wakes), (0, 0), "nobody to lie beside");
+        assert_eq!((messages, cost.wakes), (0, 0), "nobody to play beside");
         let (all, own) = stage.memory();
         println!("scale {scale}, at the end: {all} kB, {own} of its own");
         assert!(own < 4 * 1024, "{own} kB of its own");

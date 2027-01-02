@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Where the kitten lies on the line that is being written: to the left of the caret, its belly on
-//! the upper edge of the line, clear of the text and of the input method's candidates.
+//! Where the kitten and its ball are on the line that is being written: to the left of the caret,
+//! on the upper edge of the line, clear of the text and of the input method's candidates.
 use serde::Deserialize;
 
 use crate::{Result, ensure};
@@ -9,8 +9,10 @@ use crate::{Result, ensure};
 /// How far the caret may run ahead of a kitten that stays where it is, and how far back.
 const AHEAD: f64 = 64.;
 const BACK: f64 = 24.;
-/// Once the caret rests, the kitten comes closer than this. No way is shorter.
-const CLOSE: f64 = 4.;
+/// Once the caret rests, the kitten comes closer than this, about the width of a letter.
+const CLOSE: f64 = 9.;
+/// It stays on its line while the caret is no further above or below.
+const LEVEL: f64 = 4.;
 /// How large a list of candidates may be, in pixels of the screen: eight rows below the typed
 /// letters, and English words with their Chinese glosses. Without room for it below the line it
 /// opens above, and without room to the right of the caret it moves to the left.
@@ -40,28 +42,29 @@ impl Area {
     }
 }
 
-/// What the artwork has to say about a kitten without its ball.
-#[derive(Clone, Debug, Deserialize)]
+/// The kitten and its ball on a line, seen from the place that the program moves.
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Apart {
-    /// The state that shows the ball alone.
-    pub ball: String,
-    /// How far the middle of the kitten is from the ball when they are together.
-    pub beside: f64,
-    pub lie: Lying,
+pub struct Outline {
+    /// The left end, the upper end and the edge of the line.
+    tail: f64,
+    ears: f64,
+    edge: f64,
+    /// The left end of the ball and its right end, which is that of the whole picture.
+    ball: f64,
+    front: f64,
 }
-impl Apart {
+impl Outline {
     pub fn check(&self) -> Result<()> {
-        let Lying {
+        let Self {
             tail,
             ears,
             edge,
-            caret,
-            cheek,
-            face,
-        } = self.lie;
+            ball,
+            front,
+        } = *self;
         ensure!(
-            [self.beside, tail, ears, edge, caret, cheek, face]
+            [tail, ears, edge, ball, front]
                 .iter()
                 .all(|v| v.abs() <= 1000.),
             "the kitten does not fit beside the caret"
@@ -70,19 +73,14 @@ impl Apart {
     }
 }
 
-/// The lying kitten, seen from its middle.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lying {
-    /// The left end, the upper end and the edge of the line it lies on.
-    tail: f64,
-    ears: f64,
-    edge: f64,
-    /// Where the right side of the caret belongs.
-    caret: f64,
-    /// The head, whose right end is that of the kitten.
-    cheek: f64,
-    face: f64,
+/// Where the kitten belongs on the line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Perch {
+    pub at: [f64; 2],
+    /// Candidates may open above this line, from here to the right and down to the line.
+    pub list: Option<[f64; 2]>,
+    /// The lower end of the line.
+    pub below: f64,
 }
 
 /// The caret of somebody who writes.
@@ -95,9 +93,9 @@ pub struct Spot {
     pub screen: Option<Area>,
 }
 
-impl Lying {
-    /// The best place for its middle. None if the ears would not fit on the screen.
-    fn best(&self, spot: &Spot, unit: f64) -> Option<[f64; 2]> {
+impl Outline {
+    /// The best place. None if the ears would not fit on the screen.
+    fn best(&self, spot: &Spot, unit: f64) -> Option<Perch> {
         let Spot { caret, screen, .. } = spot;
         // Where the candidates begin if they open above the line.
         let list = screen
@@ -107,42 +105,46 @@ impl Lying {
         if screen.is_some_and(|s| y + self.ears * unit < s.y) {
             return None;
         }
-        // As far left as this part of the kitten fits on the screen.
+        // As far left as this part of the picture fits on the screen.
         let from =
             |part: f64| screen.map_or(f64::NEG_INFINITY, |s| s.x - part * unit);
         let x = if let Some(list) = list {
-            // All of it stays left of them, if need be with its back past the edge.
-            (list - (MARGIN + self.face) * unit).max(from(self.cheek))
+            // All of it stays left of them, if need be with the kitten past the edge.
+            (list - (MARGIN + self.front) * unit).max(from(self.ball))
         } else {
-            (spot.end() - self.caret * unit).max(from(self.tail))
+            (caret.x - self.front * unit).max(from(self.tail))
         };
-        Some([x, y])
+        Some(Perch {
+            at: [x, y],
+            list: list.map(|left| [left, caret.y - LIST_HEIGHT]),
+            below: caret.bottom(),
+        })
     }
 
+    /// How high the kitten is above the place that the program moves.
+    pub fn height(&self) -> f64 {
+        -self.ears
+    }
     /// Stay at `old` while the caret is near, otherwise move to the best place.
     pub fn perch(
         &self,
         old: Option<[f64; 2]>,
         spot: &Spot,
         unit: f64,
-    ) -> Option<[f64; 2]> {
+    ) -> Option<Perch> {
         let best = self.best(spot, unit)?;
         let stays = |at: [f64; 2]| {
-            let ahead = (best[0] - at[0]) / unit;
+            let ahead = (best.at[0] - at[0]) / unit;
             let near = if spot.rests {
                 ahead.abs() <= CLOSE
             } else {
-                (-BACK..=AHEAD).contains(&ahead)
+                // Candidates open right at the caret.
+                let back = if best.list.is_some() { MARGIN } else { BACK };
+                (-back..=AHEAD).contains(&ahead)
             };
-            near && (best[1] - at[1]).abs() <= CLOSE * unit
+            near && (best.at[1] - at[1]).abs() <= LEVEL * unit
         };
-        old.filter(|at| stays(*at)).or(Some(best))
-    }
-}
-
-impl Spot {
-    /// The right side of the caret. Some applications report a whole word.
-    fn end(&self) -> f64 {
-        self.caret.x + self.caret.width.min(self.caret.height)
+        let at = old.filter(|at| stays(*at)).unwrap_or(best.at);
+        Some(Perch { at, ..best })
     }
 }

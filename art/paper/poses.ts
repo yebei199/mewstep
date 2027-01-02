@@ -18,7 +18,44 @@ import type {
 import { GAPS, LEGS, TAIL } from './skeleton.ts';
 
 export type PoseName =
-  'brake' | 'sit' | 'pat' | 'hug' | 'back' | 'sleep' | 'lie';
+  | 'brake'
+  | 'sit'
+  | 'pat'
+  | 'hug'
+  | 'back'
+  | 'sleep'
+  | 'push'
+  | 'wait'
+  | 'play'
+  | 'kick'
+  | 'nap';
+/** The bib of a kitten that lies on it, a dot behind the head. */
+const UNSEEN: Point[] = [
+  [-8, -18],
+  [6, -18],
+  [8, -13],
+  [6, -7],
+  [0, -3],
+  [-4, -3],
+  [-8, -7],
+  [-10, -13],
+];
+/** A crouching kitten with a paw on the ball and the other under its chest. */
+const CROUCH: Pick<Sketch, 'farfore' | 'bib' | 'gaps' | 'front' | 'under'> = {
+  farfore: [
+    [0, -6, 26],
+    [14, 8, 18],
+    [20, 10, 11],
+    [22, 10, 10],
+    [24, 8, 12, 9, 0],
+  ],
+  bib: UNSEEN,
+  gaps: { nearhind: [3.8, -2.6, 0], head: [-4, -1.8, 0] },
+  front: ['nearfore'],
+  under: ['farhind'],
+};
+/** What the program moves along a line of text. Every pose there is traced around it. */
+const PLACE: Point = [80, 0];
 const SHEET: Record<PoseName, Sketch> = {
   brake: {
     ball: [578, 366],
@@ -378,16 +415,218 @@ const SHEET: Record<PoseName, Sketch> = {
     chin: ['farfore', 'nearfore'],
     shut: 1,
   },
-  // A loaf on the edge of a line, which is 27 below. The legs are under the body.
-  lie: {
-    ball: [80, 0],
-    head: { at: [4, -60], size: 1, yaw: 22, roll: 2, pitch: -2 },
+  // On the edge of a line, which is 27 below. There the program moves the place at 80, 0, and the ball is where `yarn` is.
+  // Flat behind the ball, the tail stretched out. crawl.ts moves the legs.
+  push: {
+    ball: PLACE,
+    yarn: [137, -6],
+    head: { at: [8, -55], size: 1, yaw: 22, roll: 1, pitch: -2 },
+    spine: [
+      [-252, -12, 37],
+      [-204, -14, 40],
+      [-150, -10, 36],
+      [-96, -13, 39],
+      [-30, -12, 36],
+    ],
+    tail: [
+      [-272, -6, 17],
+      [-312, 3, 14],
+      [-354, 7, 13],
+      [-396, 6, 13],
+      [-434, 2, 13.5],
+      [-464, -10, 13],
+    ],
+    nearhind: [
+      [-232, -16, 37],
+      [-200, -4, 27],
+      [-236, 12, 15],
+      [-229, 15, 13],
+      [-221, 15.5, 19, 12, 0],
+    ],
+    farhind: [
+      [-222, -16, 32],
+      [-190, -4, 22],
+      [-226, 12, 14],
+      [-219, 15, 12],
+      [-211, 16, 18, 11.5, 0],
+    ],
+    nearfore: [
+      [-32, -16, 33],
+      [-40, 7, 20],
+      [-2, 10, 13.5],
+      [7, 14, 12.5],
+      [15, 15, 19, 12.5, 0],
+    ],
+    farfore: [
+      [-20, -14, 28],
+      [-10, 7, 18],
+      [28, 10, 13],
+      [37, 14, 12],
+      [45, 15.5, 18, 12, 0],
+    ],
+    bib: UNSEEN,
+    gaps: { nearhind: [4.2, 0, 47], head: [-4, -1.8, 0] },
+    front: ['nearfore'],
+    under: ['farhind'],
+  },
+  // Crouching with a paw on the ball.
+  wait: {
+    ball: PLACE,
+    yarn: [137, -6],
+    head: { at: [4, -62], size: 1, yaw: 22, roll: -3, pitch: -6 },
+    spine: [
+      [-160, -24, 50],
+      [-136, -38, 58],
+      [-94, -36, 56],
+      [-48, -28, 50],
+      [-14, -12, 37],
+    ],
+    tail: [
+      [-166, 14, 15],
+      [-204, 15.5, 12.5],
+      [-230, 15, 12.5],
+      [-250, 4, 13],
+      [-256, -16, 13.5],
+      [-246, -34, 13],
+    ],
+    nearhind: [
+      [-152, -22, 47],
+      [-136, -16, 40],
+      [-130, 2, 24],
+      [-122, 12, 14],
+      [-112, 14, 19, 13, 0],
+    ],
+    farhind: [
+      [-140, -20, 34],
+      [-122, -14, 28],
+      [-112, 4, 17],
+      [-100, 13, 11],
+      [-88, 14.5, 15, 11.5, 0],
+    ],
+    nearfore: [
+      [-16, -8, 32],
+      [24, 4, 20],
+      [62, 8, 15],
+      [80, 6, 14.5],
+      [98, 1, 18.5, 14.5, -12],
+    ],
+    ...CROUCH,
+  },
+  // The rump up and a paw on top of the ball.
+  play: {
+    ball: PLACE,
+    yarn: [137, -6],
+    head: { at: [-6, -68], size: 1, yaw: 24, roll: -5, pitch: -6 },
+    spine: [
+      [-160, -52, 48],
+      [-136, -64, 50],
+      [-96, -50, 50],
+      [-52, -30, 46],
+      [-14, -12, 37],
+    ],
+    tail: [
+      [-184, -66, 16],
+      [-208, -84, 13],
+      [-220, -108, 13],
+      [-212, -134, 13.5],
+      [-190, -146, 14],
+      [-170, -138, 13],
+    ],
+    nearhind: [
+      [-156, -48, 47],
+      [-134, -24, 31],
+      [-144, 4, 17],
+      [-130, 13, 14],
+      [-118, 14, 19, 13, 0],
+    ],
+    farhind: [
+      [-134, -44, 34],
+      [-108, -16, 22],
+      [-114, 6, 15],
+      [-102, 13, 13],
+      [-88, 14, 17, 12.5, 0],
+    ],
+    nearfore: [
+      [-16, -10, 32],
+      [42, 3, 20],
+      [80, 0, 16],
+      [92, -10, 15],
+      [104, -24, 18, 15, -50],
+    ],
+    ...CROUCH,
+  },
+  // On its back with the ball on its belly.
+  kick: {
+    ball: PLACE,
+    yarn: [-48, -40],
+    head: { at: [64, -47], size: 0.98, yaw: -23, roll: -37, pitch: 12 },
+    spine: [
+      [-126, -12, 38],
+      [-82, -8, 36],
+      [-38, -8, 36],
+      [6, -14, 38],
+      [38, -24, 32],
+    ],
+    tail: [
+      [-130, 8, 16],
+      [-162, 14, 13],
+      [-192, 12, 13],
+      [-212, -4, 13.5],
+      [-212, -28, 14],
+      [-196, -44, 13.5],
+    ],
+    nearhind: [
+      [-122, -18, 42],
+      [-114, -48, 24],
+      [-102, -62, 18],
+      [-92, -56, 16],
+      [-82, -48, 17.5, 15.5, 60],
+    ],
+    farhind: [
+      [-134, -31, 25],
+      [-140, -62, 19],
+      [-125, -85, 16],
+      [-113, -89, 15],
+      [-102, -90, 17, 15, -10],
+    ],
+    nearfore: [
+      [6, -18, 30],
+      [-2, -30, 24],
+      [-12, -28, 19],
+      [-20, -26, 16],
+      [-28, -24, 17, 15, 20],
+    ],
+    farfore: [
+      [14, -40, 18],
+      [4, -62, 15],
+      [-12, -72, 14],
+      [-22, -72, 13],
+      [-32, -70, 15.5, 14, -20],
+    ],
+    bib: [
+      [-62, -42],
+      [-54, -44],
+      [-38, -44],
+      [-30, -40],
+      [-34, -30],
+      [-44, -28],
+      [-54, -28],
+      [-62, -32],
+    ],
+    gaps: { thigh: [0, -4, 0], head: [-3, 1, 0] },
+    front: ['nearfore', 'farfore', 'nearhind', 'farhind'],
+  },
+  // A loaf with its chin on the ball. The tail hides the near hind foot.
+  nap: {
+    ball: PLACE,
+    yarn: [62, -6],
+    head: { at: [6, -76], size: 1, yaw: 20, roll: -9, pitch: -4 },
     spine: [
       [-192, -23, 50],
       [-154, -40, 66],
-      [-102, -42, 66],
-      [-50, -30, 54],
-      [-14, -10, 37],
+      [-102, -43, 66],
+      [-50, -36, 54],
+      [-14, -22, 42],
     ],
     tail: [
       [-238, 7, 17],
@@ -402,9 +641,9 @@ const SHEET: Record<PoseName, Sketch> = {
     nearhind: [
       [-172, -14, 41],
       [-168, -12, 38],
-      [-160, -8, 30],
-      [-152, 4, 14],
-      [-144, 11, 18.5, 13.5, 0],
+      [-172, -2, 26],
+      [-178, 10, 13],
+      [-170, 14.5, 18, 11, 0],
     ],
     farhind: [
       [-150, -10, 30],
@@ -414,32 +653,25 @@ const SHEET: Record<PoseName, Sketch> = {
       [-128, 11, 14, 11, 0],
     ],
     nearfore: [
-      [-20, -8, 32],
-      [-2, 6, 20],
-      [6, 13, 13],
-      [10, 15, 12],
-      [18, 15.5, 20, 12, 0],
+      [-22, -10, 32],
+      [-2, 2, 21],
+      [14, 6, 16],
+      [22, 4, 14],
+      [36, 2, 18, 14, -12],
     ],
     farfore: [
       [10, -6, 26],
       [30, 6, 18],
       [44, 12, 13],
-      [50, 14.5, 12],
-      [60, 15.5, 19, 12, 0],
+      [60, 14.5, 12],
+      [90, 8, 15, 14, -50],
     ],
-    bib: [
-      [-8, -18],
-      [6, -18],
-      [8, -13],
-      [6, -7],
-      [0, -3],
-      [-4, -3],
-      [-8, -7],
-      [-10, -13],
-    ],
+    bib: UNSEEN,
     gaps: { head: [-4, -1.8, 0] },
-    under: ['farhind', 'nearhind'],
+    front: ['nearfore', 'farfore'],
+    under: ['farhind'],
     wrap: 4,
+    shut: 1,
   },
 };
 
@@ -524,6 +756,7 @@ function flatten(p: Sketch): Pose {
     bib: p.bib.flatMap(([x, y]) => [X(x), Y(y)]),
     gaps: GAPS.flatMap((k) => p.gaps[k] ?? [0, 0, 0]),
     mood: [p.shut ?? 0],
+    yarn: p.yarn ? [X(p.yarn[0]), Y(p.yarn[1])] : [0, 0],
   } as Parts;
   for (const k of LEGS) {
     const l = p[k];
@@ -600,14 +833,15 @@ function fix(l: Leg, shin: number, foot: number, k: number) {
 }
 export const STRIDE = RUN.map(stride);
 
-/** The outline of the lying kitten with its white border, seen from the ball, and where the right side of the caret is. */
+/** The outline of the kitten and its ball on a line, with the white border, seen from the place that the program moves. */
 export const LYING = {
-  tail: -347,
-  ears: -163,
+  /** The left end of the crouching kitten, without the tail. */
+  tail: -351,
+  ears: -182,
   edge: 41,
-  caret: 8,
-  cheek: -170,
-  face: 30,
+  /** The left end of the ball, and how far it or its loose end reaches to the right. */
+  ball: 13,
+  front: 126,
 };
 
 /** 解包成好读的名字，给绘图用。 */
@@ -645,5 +879,6 @@ export function open({ parts, floor }: Pick<Picture, 'parts' | 'floor'>) {
       GAPS.map((k, i) => [k, parts.gaps.slice(i * 3, i * 3 + 3)]),
     ) as Record<GapName, Gap>,
     shut: parts.mood[0],
+    yarn: parts.yarn as Point,
   };
 }

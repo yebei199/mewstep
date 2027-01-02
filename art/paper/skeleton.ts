@@ -30,7 +30,10 @@ interface Outline extends Record<LegName, Leg> {
 }
 /** A pose as traced, in pixels of its sheet. */
 export interface Sketch extends Outline {
+  /** The place of the ball, or on a line of text the place that the program moves. */
   ball: Point;
+  /** Where the ball is on a line of text. */
+  yarn?: Point;
   head: { at: Point; size: number; yaw: number; roll: number; pitch: number };
   front?: LegName[];
   chin?: LegName[];
@@ -54,6 +57,7 @@ export type Parts = Record<
   | 'bib'
   | 'gaps'
   | 'mood'
+  | 'yarn'
   | LegName,
   number[]
 >;
@@ -65,13 +69,12 @@ export interface Pose {
   chin: LegName[];
   /** Paws that go behind the body when it lies on them. */
   under: LegName[];
+  /** The ball and the paws on it are in front of the face. */
+  lifted?: boolean;
 }
-/** Who is in the picture. */
-export type Cast = 'both' | 'kitten' | 'ball';
 /** One picture, ready for the painter. */
 export interface Picture extends Pose {
-  cast: Cast;
-  /** The tail of a kitten without its ball lies on the ground here and does not sink below it. */
+  /** A tail that sweeps over the ground does not sink below this. */
   floor: number;
   /** From 0, facing right, to 1, facing left. */
   turn: number;

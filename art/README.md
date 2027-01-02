@@ -11,13 +11,15 @@ Everything in [paper/](paper/) is code. No model, texture or font is involved.
 | File                             | Contents                                                                                       |
 | -------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [skeleton.ts](paper/skeleton.ts) | Names, counts and types of the joints                                                          |
-| [poses.ts](paper/poses.ts)       | Sitting, slapping, hugging, juggling, sleeping, lying, braking: joints, thickness, paws, chest |
+| [poses.ts](paper/poses.ts)       | Sitting, slapping, hugging, juggling, sleeping, braking, and those on a line of text: joints, thickness, paws, chest |
 | [run-keys.ts](paper/run-keys.ts) | Eight key poses of one gallop stride                                                           |
 | [motion.ts](paper/motion.ts)     | What movements are built from: a frame, moving a paw, and the bridge between two poses         |
 | [moves.ts](paper/moves.ts)       | How each movement plays                                                                        |
+| [crawl.ts](paper/crawl.ts)       | The crawl: where each paw is in a round, and the joints that follow from it                    |
+| [games.ts](paper/games.ts)       | What the kitten does with its ball on a line when nobody types                                 |
 | [clips.ts](paper/clips.ts)       | The states, the rules that lead from one to the next, and the numbered frames                  |
 | [draw.ts](paper/draw.ts)         | Joints to paper: skin, face, whiskers, cream gaps and the white border                         |
-| [ball.ts](paper/ball.ts)         | The ball of yarn and its loose end                                                             |
+| [ball.ts](paper/ball.ts)         | The ball of yarn, the gaps between its strands and its loose end                               |
 | [needle.ts](paper/needle.ts)     | The needle with its scarf, the double-pointed one and where the thread is tied                 |
 | [sheet.ts](paper/sheet.ts)       | Runs in the browser: draws and trims single frames for the packer                              |
 | [pack.ts](paper/pack.ts)         | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames`           |

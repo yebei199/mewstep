@@ -5,9 +5,10 @@ use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::graph::{Graph, Manifest};
+use crate::graph::{Graph, Manifest, RawFrame};
 use crate::needle::Needle;
-use crate::perch::Apart;
+use crate::perch::Outline;
+use crate::yarn::{Gaps, Yarn};
 use crate::{Result, ensure};
 
 const SIDE: u32 = 1024;
@@ -17,15 +18,18 @@ pub struct Theme {
     /// The nominal height on screen.
     pub size: u32,
     pub needle: Needle,
-    pub apart: Option<Apart>,
+    pub line: Option<Outline>,
     density: f64,
     frames: Vec<Frame>,
     pack: Cow<'static, [u8]>,
     decoded: Option<(usize, Image)>,
+    yarn: Option<(Yarn, Gaps)>,
 }
 struct Frame {
     bytes: (usize, usize),
     hotspot: (f64, f64),
+    /// Where the middle of the ball is from the hotspot, if the ball is in the picture.
+    ball: Option<[f64; 2]>,
 }
 /// Premultiplied RGBA.
 struct Image {
@@ -122,7 +126,9 @@ impl Theme {
         let manifest: Manifest = serde_json::from_slice(manifest)?;
         let graph = Arc::new(manifest.graph()?);
         let mut frames = Vec::with_capacity(manifest.frames.len());
-        for (i, &(start, x, y)) in manifest.frames.iter().enumerate() {
+        for (i, &RawFrame(start, x, y, turned, bx, by)) in
+            manifest.frames.iter().enumerate()
+        {
             let next = manifest.frames.get(i + 1);
             let end = next.map_or(pack.len() as u64, |next| next.0);
             ensure!(
@@ -132,18 +138,32 @@ impl Theme {
             frames.push(Frame {
                 bytes: (start as usize, end as usize),
                 hotspot: (x, y),
+                ball: turned.map(|_| [bx, by]),
             });
         }
-        Ok(Self {
+        let mut theme = Self {
             graph,
             size: manifest.size.into(),
             needle: manifest.needle,
-            apart: manifest.apart,
+            line: manifest.line,
             density: manifest.density,
             frames,
             pack,
             decoded: None,
-        })
+            yarn: None,
+        };
+        if let Some(yarn) = manifest.yarn {
+            let frame = &theme.frames[yarn.frame];
+            let image = theme.decode(frame)?;
+            let pixels = image.pixels.as_chunks::<4>().0.iter();
+            let gaps = Gaps {
+                size: image.size,
+                cover: pixels.map(|p| f32::from(p[3]) / 255.).collect(),
+                hotspot: frame.hotspot,
+            };
+            theme.yarn = Some((yarn, gaps));
+        }
+        Ok(theme)
     }
 
     fn open(&self, frame: &Frame) -> Result<png::Reader<Cursor<&[u8]>>> {
@@ -192,11 +212,21 @@ impl Theme {
             Some((shown, image)) if shown == pose.frame => image,
             _ => self.decode(frame)?,
         };
-        let picture = Placement::new(pose, zoom / self.density).draw(
-            &image,
-            frame.hotspot,
-            scale,
-        );
+        let place = Placement::new(pose, zoom / self.density);
+        let mut picture = place.draw(&image, frame.hotspot, scale);
+        if let (Some((yarn, gaps)), Some(ball)) = (&self.yarn, frame.ball) {
+            let scale = f64::from(scale);
+            let [x, y] = place.point(ball.map(|v| v * self.density));
+            let middle = [x - f64::from(picture.x), y - f64::from(picture.y)];
+            gaps.lay(
+                &mut picture.pixels,
+                picture.width as usize,
+                middle.map(|v| v * scale),
+                yarn.radius * zoom * scale,
+                yarn.zoom / (zoom * scale),
+                pose.turned,
+            );
+        }
         self.decoded = Some((pose.frame, image));
         Ok(picture)
     }
@@ -211,6 +241,8 @@ pub struct Pose {
     pub tilt: f64,
     /// Move the hotspot by a fraction of a logical pixel.
     pub shift: [f64; 2],
+    /// How far the ball is turned on screen, clockwise.
+    pub turned: f64,
 }
 
 /// Turn, then mirror, then scale around the hotspot, then shift.
@@ -235,14 +267,22 @@ impl Placement {
         }
     }
 
+    /// Where a point of the image is in logical pixels, both seen from the hotspot.
+    fn point(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let [sx, sy] = self.shift;
+        [
+            sx + self.flip * (x * self.cos - y * self.sin) * self.zoom,
+            sy + (x * self.sin + y * self.cos) * self.zoom,
+        ]
+    }
+
     /// The covered area in logical pixels: left, top, right and bottom.
     fn bounds(&self, (w, h): (u32, u32), (x, y): (f64, f64)) -> [i32; 4] {
         let (right, bottom) = (f64::from(w) - x, f64::from(h) - y);
         let [sx, sy] = self.shift;
         let (mut min, mut max) = ((sx, sy), (sx, sy));
         for (x, y) in [(-x, -y), (right, -y), (-x, bottom), (right, bottom)] {
-            let dx = sx + self.flip * (x * self.cos - y * self.sin) * self.zoom;
-            let dy = sy + (x * self.sin + y * self.cos) * self.zoom;
+            let [dx, dy] = self.point([x, y]);
             min = (min.0.min(dx), min.1.min(dy));
             max = (max.0.max(dx), max.1.max(dy));
         }

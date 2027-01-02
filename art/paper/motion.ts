@@ -2,15 +2,15 @@
 
 import type { PoseName } from './poses.ts';
 import { POSES } from './poses.ts';
-import type { Cast, Parts, Picture, Pose } from './skeleton.ts';
+import type { Parts, Picture, Pose } from './skeleton.ts';
 import { TAIL } from './skeleton.ts';
 
 /** A pose on its way through a movement. */
 type Moving = Parts & { extra: number[] };
 export interface Frame extends Pose {
-  cast: Cast;
   parts: Moving;
   turn: number;
+  floor?: number;
 }
 /** A movement at any time, in seconds. */
 export type Clip = (t: number) => Frame;
@@ -24,8 +24,8 @@ const CURLED = 1;
 export const HELD = 0.55,
   TRAILING = -1;
 /** Places in `extra`. */
-const SPIN = 5,
-  LOOSE = 6;
+export const SPIN = 5;
+const LOOSE = 6;
 
 export const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
@@ -51,7 +51,6 @@ export function frame(
   } = {},
 ): Frame {
   return {
-    cast: 'both',
     front,
     chin,
     under,
@@ -59,19 +58,17 @@ export function frame(
     turn,
   };
 }
-/** Where the lower side of a tail on the ground is. */
-const GROUND = 31;
 /** What the painter needs. */
 export function finish(f: Frame): Picture {
   const { extra, ...parts } = f.parts,
     [ear, twitch, blink, lx, ly, spin, loose] = extra;
   return {
-    cast: f.cast,
     parts,
     front: f.front,
     chin: f.chin,
     under: f.under,
-    floor: f.cast === 'kitten' ? GROUND : Number.POSITIVE_INFINITY,
+    ...(f.lifted && { lifted: true }),
+    floor: f.floor ?? Number.POSITIVE_INFINITY,
     turn: f.turn,
     lean: 0,
     ear: [ear + twitch, ear],
@@ -149,6 +146,7 @@ const ARRIVE: Record<keyof Moving, number> = {
   wrap: 1,
   gaps: 0.8,
   mood: 0.6,
+  yarn: 0.7,
   nearhind: 0.62,
   farhind: 0.68,
   nearfore: 0.56,

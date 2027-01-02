@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Walk a theme's state graph on a monotonic clock without accumulating frame delays.
+use std::f64::consts::TAU;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::graph::{Goal, Graph, When};
+use crate::graph::{Goal, Graph, Line, Rule, State, When};
 use crate::theme::Pose;
 
 const SECOND: usize = 1_000_000_000;
@@ -37,6 +38,8 @@ pub enum Input {
     Press,
     /// Wheel notches. Touchpads send fractions.
     Scroll(f64),
+    /// Somebody types, no matter what.
+    Key,
 }
 
 /// Where the kitten wants to be, seen from where it is.
@@ -48,8 +51,26 @@ pub struct Bearing {
     /// Which side it faces on the way, and which once it is there.
     pub way_left: bool,
     pub end_left: bool,
-    /// The goal itself is on the move.
-    pub rolling: bool,
+    pub line: Line,
+}
+
+/// What its legs do in the state the kitten is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Legs {
+    /// They follow the ball.
+    Free,
+    /// On a line of text, without changing the place.
+    Still,
+    Walk(Gait),
+}
+/// A walk whose frames follow the way, so that a paw on the ground stays where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gait {
+    /// Pixels from one frame to the next.
+    pub step: f64,
+    /// The frame on screen, and after how many frames there is another one to stop at.
+    pub frame: usize,
+    pub stop: usize,
 }
 
 /// One pointer's animation state. Only input handlers write it.
@@ -79,29 +100,23 @@ pub struct Player {
     /// Frames a runner is ahead of the clock, less than one.
     ahead: f64,
     bearing: Option<Bearing>,
+    typed: Option<usize>,
+    /// The ball is turned this much further on screen than the artwork says, so that it goes on
+    /// from the same angle in every state.
+    turned: f64,
 }
 
 impl Player {
     pub fn new(graph: Arc<Graph>, now: Instant) -> Self {
-        let start = graph.start;
-        Self::starting(graph, start, true, now)
-    }
-
-    pub fn starting(
-        graph: Arc<Graph>,
-        state: usize,
-        left: bool,
-        now: Instant,
-    ) -> Self {
         Self {
-            state,
+            state: graph.start,
             graph,
             epoch: now,
             tick: 0,
             entry: 0,
             start: 0,
-            left,
-            target_left: left,
+            left: true,
+            target_left: true,
             opposite: 0.,
             velocity: [0.; 2],
             moved_at: None,
@@ -115,6 +130,8 @@ impl Player {
             tilt: 0.,
             ahead: 0.,
             bearing: None,
+            typed: None,
+            turned: 0.,
         }
     }
 
@@ -154,41 +171,43 @@ impl Player {
         self.left
     }
 
-    /// Somebody else on the same clock, in this state.
-    pub fn other(&self, state: &str, left: bool, now: Instant) -> Self {
-        let state = self.graph.find(state).unwrap_or(self.graph.start);
-        Self::starting(Arc::clone(&self.graph), state, left, now)
-    }
     /// The same kitten as in the beginning.
     pub fn anew(&self, left: bool, now: Instant) -> Self {
-        let graph = Arc::clone(&self.graph);
-        Self::starting(graph, self.graph.start, left, now)
+        Self {
+            left,
+            target_left: left,
+            ..Self::new(Arc::clone(&self.graph), now)
+        }
     }
 
-    /// Whether the picture shows the kitten without its ball.
-    pub fn apart(&mut self, now: Instant) -> bool {
-        self.advance(self.at(now));
-        self.graph.states[self.state].apart
-    }
-
-    /// Whether the kitten sits or lies where it is, so that it cannot change its place.
-    pub fn rests(&self) -> bool {
+    /// Whether it crouches down on a line after a run, so that its place is decided.
+    pub fn lands(&self) -> bool {
         let state = &self.graph.states[self.state];
-        state.loops() && !state.lean
+        !state.on_line() && self.graph.states[state.then.go].on_line()
+    }
+    pub fn legs(&self) -> Legs {
+        let state = &self.graph.states[self.state];
+        match state.stride {
+            None => Legs::Free,
+            Some(_) if !state.walks() => Legs::Still,
+            Some(stride) => Legs::Walk(Gait {
+                step: stride / state.count as f64,
+                frame: self.local() % state.count,
+                stop: stop(state),
+            }),
+        }
+    }
+    /// Move the legs of a walk by so many frames, backwards if negative.
+    pub fn tread(&mut self, frames: isize) {
+        let state = &self.graph.states[self.state];
+        let frame = (self.local() % state.count) as isize + frames;
+        self.start =
+            self.tick as isize - frame.rem_euclid(state.count as isize);
     }
     /// Whether it rests and has no reason to get up yet.
     pub fn stays(&self) -> bool {
-        let on = &self.graph.states[self.state].on;
-        self.rests() && !on.iter().any(|rule| self.holds(rule.when))
-    }
-    /// It has come back to a resting ball. How it got there is no reason to run.
-    pub fn arrive(&mut self) {
-        self.moved = None;
-        self.travel = 0.;
-    }
-
-    pub fn tilt(&self) -> f64 {
-        self.tilt
+        let state = &self.graph.states[self.state];
+        state.rests() && !state.on.iter().any(|rule| self.holds(rule.when))
     }
 
     /// Tell the kitten where it wants to be.
@@ -196,7 +215,7 @@ impl Player {
         self.advance(self.at(now));
         self.bearing = bearing;
         if let Some(bearing) = bearing
-            && self.graph.states[self.state].apart
+            && self.graph.states[self.state].on_line()
         {
             self.target_left = bearing.way_left;
             self.opposite = 0.;
@@ -239,6 +258,7 @@ impl Player {
                 }
             }
             Input::Press => self.press = Some(tick),
+            Input::Key => self.typed = Some(tick),
             // Lifting the fingers off a touchpad sends an empty scroll.
             Input::Scroll(0.) => return,
             Input::Scroll(notches) => {
@@ -269,6 +289,7 @@ impl Player {
             }
             When::Back => self.left != self.target_left,
             When::Press => self.since(self.press) <= LATCH,
+            When::Typing => self.since(self.typed) <= LATCH,
             When::Scroll => self.since(self.scroll) <= LATCH,
             When::Keen => self.excitement >= KEEN,
             When::Calm { ms } => {
@@ -277,7 +298,7 @@ impl Player {
             When::Quiet { ms } => {
                 self.since(Some(self.any)) * 1000. >= f64::from(ms)
             }
-            When::Off { .. } | When::Near { .. } | When::Caught { .. } => {
+            When::Off { .. } | When::Near { .. } => {
                 self.bearing.is_some_and(|b| self.leads(b, when))
             }
         }
@@ -286,22 +307,21 @@ impl Player {
     /// The conditions about the goal.
     fn leads(&self, b: Bearing, when: When) -> bool {
         match when {
-            When::Off { goal, by, about } => {
+            When::Off {
+                goal,
+                by,
+                line,
+                about,
+            } => {
                 b.goal == goal
                     && b.far >= by
+                    && line.is_none_or(|line| line == b.line)
                     && (!about || self.left != b.way_left)
             }
             When::Near { goal, by, about } => {
                 b.goal == goal
-                    && !b.rolling
                     && b.far <= by
                     && (!about || self.left != b.end_left)
-            }
-            When::Caught { by } => {
-                b.goal == Goal::Ball
-                    && b.rolling
-                    && b.far <= by
-                    && self.left == b.end_left
             }
             _ => false,
         }
@@ -313,11 +333,40 @@ impl Player {
             / usize::from(self.graph.states[self.state].hold)
     }
 
-    fn enter(&mut self, state: usize, entry: usize, at: usize) {
+    /// The frame on screen and how far its ball is turned there, without `turned`.
+    fn shown(&self) -> (usize, f64) {
+        let state = &self.graph.states[self.state];
+        let frame = state.first
+            + self.entry * state.count
+            + self.local().min(
+                // A clip that has just ended still shows its last frame.
+                if state.loops() {
+                    usize::MAX
+                } else {
+                    state.count - 1
+                },
+            ) % state.count;
+        let side = if self.left { -1. } else { 1. };
+        (frame, side * self.graph.balls[frame].0)
+    }
+
+    /// Where the middle of the ball is from the hotspot.
+    pub fn yarn(&self) -> [f64; 2] {
+        let [x, y] = self.graph.balls[self.shown().0].1;
+        let (sin, cos) = self.tilt.sin_cos();
+        let side = if self.left { -1. } else { 1. };
+        [side * (x * cos - y * sin), x * sin + y * cos]
+    }
+
+    /// Go on in another state, on the other side if `turn`.
+    fn enter(&mut self, state: usize, entry: usize, at: usize, turn: bool) {
+        let before = self.shown().1;
+        self.left ^= turn;
         self.state = state;
         self.entry = entry;
         self.start = self.tick as isize
             - (at * usize::from(self.graph.states[state].hold)) as isize;
+        self.turned = (self.turned + before - self.shown().1) % TAU;
     }
 
     /// One tick: follow at most one edge of the graph.
@@ -334,8 +383,15 @@ impl Player {
             self.start -= self.ahead.trunc() as isize;
             self.ahead = self.ahead.fract();
         }
+        if state.walks() {
+            // Its frames follow the way and not the clock.
+            self.start += 1;
+        }
         let local = self.local();
-        if let Some(rule) = state.on.iter().find(|rule| self.holds(rule.when)) {
+        let ready = |rule: &&Rule| {
+            self.holds(rule.when) && can_stop(state, rule.when, local)
+        };
+        if let Some(rule) = state.on.iter().find(ready) {
             match rule.when {
                 When::Press => self.press = None,
                 When::Scroll => self.scroll = None,
@@ -353,12 +409,12 @@ impl Player {
             } else {
                 near.min(rule.entries - 1)
             };
-            self.enter(rule.go, entry, 0);
+            self.enter(rule.go, entry, 0, false);
         } else if local >= state.count && !state.loops() {
             let then = state.then;
-            self.left ^= state.flip;
             let count = graph.states[then.go].count;
-            self.enter(then.go, 0, (then.at + then.step * self.entry) % count);
+            let at = (then.at + then.step * self.entry) % count;
+            self.enter(then.go, 0, at, state.flip);
         }
         let want = if graph.states[self.state].lean
             && self.since(self.moved) <= BURST
@@ -390,7 +446,7 @@ impl Player {
         p.advance(self.at(now));
         let state = &p.graph.states[p.state];
         let hold = usize::from(state.hold);
-        let local = p.local();
+        let (frame, turned) = p.shown();
         let next = if p.tilt != 0. {
             1
         } else {
@@ -398,14 +454,13 @@ impl Player {
         };
         Sample {
             pose: Pose {
-                frame: state.first
-                    + p.entry * state.count
-                    + local % state.count,
+                frame,
                 mirror: p.left,
                 tilt: p.tilt,
+                turned: p.turned + turned,
                 ..Pose::default()
             },
-            apart: state.apart,
+            yarn: p.yarn(),
             deadline: p.deadline(p.tick + next),
         }
     }
@@ -418,10 +473,23 @@ impl Player {
     }
 }
 
+/// How many frames of a walk are between two poses in which it can end.
+fn stop(state: &State) -> usize {
+    let ends = |rule: &&Rule| matches!(rule.when, When::Near { .. });
+    let entries = state.on.iter().find(ends).map_or(1, |rule| rule.entries);
+    (state.count / entries).max(1)
+}
+/// A walk ends in a pose that the next clip begins with, or a paw on the ground would slip.
+fn can_stop(state: &State, when: When, local: usize) -> bool {
+    !state.walks()
+        || !matches!(when, When::Near { .. })
+        || (local % state.count).is_multiple_of(stop(state))
+}
+
 pub struct Sample {
     pub pose: Pose,
-    /// The pose shows the kitten without its ball.
-    pub apart: bool,
+    /// Where the middle of the ball is from the hotspot.
+    pub yarn: [f64; 2],
     /// When the next pose is due.
     pub deadline: Instant,
 }

@@ -20,7 +20,7 @@ import {
   wag,
 } from './motion.ts';
 import { STRIDE } from './poses.ts';
-import type { Cast, Parts } from './skeleton.ts';
+import type { Parts } from './skeleton.ts';
 import { LEGS, TAIL } from './skeleton.ts';
 
 /** Frames per stride. */
@@ -159,113 +159,45 @@ export function sleep(t: number): Frame {
   return frame(p, { ear: 0.08 });
 }
 
-// ── Away from the ball: on a line of text, and the ball by itself ──
-export const without =
-  (clip: Clip, cast: Cast): Clip =>
-  (t) => ({ ...clip(t), cast });
-/** Lie on the edge of a line like a loaf. One round takes eight seconds, a breath four. */
-export function lie(t: number): Frame {
-  const p = pose('lie'),
-    q = p.parts,
-    u = ((t % 8) + 8) % 8,
-    b = Math.sin((TAU * t) / 4);
-  // The back rises with a breath. The belly stays.
-  for (const i of [1, 2, 3]) {
-    q.spine[i * 3 + 1] -= 0.9 * b;
-    q.spine[i * 3 + 2] += 0.9 * b;
-  }
-  q.head[1] -= 0.7 * b;
-  // The curled tip of the tail opens a little, twice.
-  const curl = bump(u, 3, 4.1) + 0.7 * bump(u, 4, 5);
-  for (let i = TAIL - 4; i < TAIL; i++)
-    q.tail[3 + i] += 0.2 * curl * (i - TAIL + 5);
-  return frame(p, {
-    blink: Math.max(pulse(u, 1.6, 0.14), pulse(u, 6.3, 0.14)),
-    twitch: 0.18 * bump(u, 5.2, 5.7),
-    look: [0.85, 0.5],
-  });
-}
-/** The ball without the kitten. `motion` says how it turns and where its loose end is. */
-export const alone =
-  (motion: Clip): Clip =>
-  (t) => {
-    const { extra } = motion(t).parts;
-    return {
-      ...frame(pose('sit')),
-      parts: { ...pose('sit').parts, extra },
-      cast: 'ball',
-    };
-  };
-
-/** Turn round while the legs keep running. The last frame mirrors the run. `like` says who runs. */
-export function turn(i: number, n: number, { cast }: Frame): Frame[] {
-  const clip = cast === 'ball' ? alone(gallop) : gallop;
-  return Array.from({ length: n }, (_, f) => ({
-    ...clip((i + f + 1) / FPS),
-    cast,
+/** Turn round while the legs keep running. The last frame mirrors the run. */
+export const turn = (i: number, n: number): Frame[] =>
+  Array.from({ length: n }, (_, f) => ({
+    ...gallop((i + f + 1) / FPS),
     turn: ease((f + 1) / (n + 1)),
   }));
-}
 /** Hide the bib under the head, or a splinter of it stays between the forelegs. */
-function tuck(q: Parts, share: number) {
+export function tuck(q: Parts, share: number) {
   for (let y = 1; y < q.bib.length; y += 2) q.bib[y] -= 64 * share;
 }
-/** Lie down: the legs go under the body, then the tail sweeps round on the ground and wraps it. */
-export function fold(from: Clip, n: number): Frame[] {
+/** Where the lower side of a tail that sweeps over the line is. */
+const GROUND = 31;
+/** Curl up: the legs go under the body, then the tail sweeps round on the ground and wraps it. */
+export function fold(from: Clip, loaf: Clip, n: number): Frame[] {
   const to: Clip = (t) => {
-    const f = without(lie, 'kitten')(t),
-      q = f.parts.tail;
+    const f = loaf(t),
+      q = f.parts.tail.slice();
     for (let i = 0; i < TAIL; i++) {
       const k = ease(clamp((t * FPS) / n / 0.42 - 1.1 - (0.25 * i) / TAIL));
       // Stretched out behind until then.
       q[3 + i] = Math.PI + (q[3 + i] - Math.PI) * k;
     }
-    return f;
+    return { ...f, parts: { ...f.parts, tail: q } };
   };
   return uncover(from, to, bridge(from, to, n)).map((f, i) => {
     tuck(f.parts, bump((i + 1) / (n + 1), 0, 0.5));
-    return f;
+    return { ...f, floor: GROUND };
   });
 }
-/** Get up. The tail rises over the back, because it would drag through the ground the other way. */
-export function unfold(from: Clip, to: Clip, n: number): Frame[] {
-  const curled: Clip = (t) => {
-    const f = from(t),
-      tail = f.parts.tail.map((v, i) => (i < 3 ? v : v + TAU));
-    return { ...f, parts: { ...f.parts, tail } };
-  };
-  return uncover(from, to, bridge(curled, to, n)).map((f, i) => {
-    const u = (i + 1) / (n + 1);
-    // Both forelegs stretch out in front of the chest.
-    reach(f.parts.nearfore, 34 * bump(u, 0, 0.62), 9 * bump(u, 0, 0.62));
-    tuck(f.parts, bump(u, 0, 0.7));
-    // The hind paws come out from beneath the body.
-    return { ...f, under: ['farhind', 'nearhind'] };
-  });
-}
-/** Move on without getting up: the loaf leans forward, wiggles and draws its back after it. */
-export function shuffle(from: Clip, n: number): Frame[] {
-  const to = without(lie, 'kitten');
-  return uncover(from, to, bridge(from, to, n)).map((f, i) => {
-    const u = (i + 1) / (n + 1),
-      lean = bump(u, 0, 0.6),
-      pull = bump(u, 0.4, 1),
-      wiggle = Math.sin(3 * TAU * u) * bump(u, 0.05, 0.95),
-      { parts: q } = f;
-    q.head[0] += 11 * lean;
-    q.head[1] -= 3 * lean - 2 * pull;
-    q.head[4] += 2.5 * wiggle;
-    for (let j = 0; j < 5; j++) {
-      const front = j / 4;
-      q.spine[j * 3] +=
-        10 * lean * front + (4 * wiggle - 9 * pull) * (1 - front);
-      q.spine[j * 3 + 1] -= 4 * pull * Math.sin(Math.PI * front);
-      q.spine[j * 3 + 2] += 4 * pull * Math.sin(Math.PI * front);
-    }
-    q.tail[0] += 4 * wiggle - 9 * pull;
-    // The front paws step one after the other.
-    reach(q.nearfore, 12 * bump(u, 0.05, 0.5), 0);
-    reach(q.farfore, 12 * bump(u, 0.2, 0.65), 0);
+/** Jump up from a line of text into a run. The tail of a loaf rises over the back, or it would drag through the ground. */
+export function rise(from: Clip, to: Clip, n: number): Frame[] {
+  const wrapped = from(0).parts.wrap[0] > 0,
+    free: Clip = (t) => {
+      const f = from(t),
+        tail = f.parts.tail.map((v, i) => (i < 3 ? v : v + TAU));
+      return wrapped ? { ...f, parts: { ...f.parts, tail } } : f;
+    };
+  return uncover(from, to, bridge(free, to, n)).map((f, i) => {
+    tuck(f.parts, bump((i + 1) / (n + 1), 0, 0.8));
     return f;
   });
 }

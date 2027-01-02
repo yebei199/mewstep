@@ -6,14 +6,15 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compile, launch } from '../browser.ts';
-import { FPS, theme } from './clips.ts';
-import { MIDDLE } from './draw.ts';
+import { middle, R } from './ball.ts';
+import { FPS, finish, theme } from './clips.ts';
 import { AXES, knot, STEPS, SWING, winding } from './needle.ts';
 import { LYING } from './poses.ts';
 
 const SIZE = 64; // default on-screen size, the height of the sitting kitten with its border
 const TALL = 330; // the same height in drawing units
 const DENSITY = 2; // stored pixels per screen pixel at the default size
+const BALL = 32; // the radius of the ball in the picture of its gaps
 const WORKERS = 6;
 const COLORS = 32; // flat artwork: more colors only make the file bigger
 
@@ -40,10 +41,11 @@ const { frames, states } = theme();
 const chrome = await launch(
   (process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean),
 );
-// The needle comes last: its scarf on the way from the left to the right, then the double needle.
+// The needle comes last: its scarf on the way from the left to the right, then the double needle. Then the ball.
 const NEEDLE = frames.length,
   DOUBLE = NEEDLE + STEPS,
-  packed = new Array<[png: Buffer, x: number, y: number]>(DOUBLE + AXES.length);
+  GAPS = DOUBLE + AXES.length,
+  packed = new Array<[png: Buffer, x: number, y: number]>(GAPS + 1);
 const swings = Array.from(
   { length: STEPS },
   (_, i) => SWING * ((2 * i) / (STEPS - 1) - 1),
@@ -80,6 +82,7 @@ try {
             scale: (SIZE * DENSITY) / TALL,
             density: DENSITY,
             swings,
+            ball: BALL,
           },
         );
         for (const [j, [text, x, y]] of done.entries()) {
@@ -95,10 +98,17 @@ try {
 }
 
 const dir = resolve(import.meta.dirname, '../../theme'),
-  index: [at: number, x: number, y: number][] = [];
+  index: number[][] = [];
+/** How far the ball is turned in a frame, in radians, and where it is, in pixels. */
+function ball(i: number): number[] {
+  if (i >= NEEDLE) return [];
+  const frame = finish(frames[i]),
+    [x, y] = middle(frame).map((v) => +((v * SIZE) / TALL).toFixed(2));
+  return [+frame.spin.toFixed(3), ...(x || y ? [x, y] : [])];
+}
 let at = 0;
-for (const [png, x, y] of packed) {
-  index.push([at, x, y]);
+for (const [i, [png, x, y]] of packed.entries()) {
+  index.push([at, x, y, ...ball(i)]);
   at += png.length;
 }
 writeFileSync(
@@ -118,20 +128,16 @@ const needle = {
     ]),
   ),
 };
+/** A state with its stride in pixels. A rounded one would let the paws slip. */
+const measured = <T extends { stride?: number }>(s: T) => ({
+  ...s,
+  ...(s.stride && { stride: +((s.stride * SIZE) / TALL).toFixed(4) }),
+});
 const short = (v: number) => +((v * SIZE) / TALL).toFixed(1);
-/** What lets the kitten leave its ball: the state of the ball alone, and lengths from the middle of the kitten. */
-const apart = {
-  ball: 'yarn',
-  beside: short(-MIDDLE),
-  lie: {
-    tail: short(LYING.tail - MIDDLE),
-    ears: short(LYING.ears),
-    edge: short(LYING.edge),
-    caret: short(LYING.caret - MIDDLE),
-    cheek: short(LYING.cheek - MIDDLE),
-    face: short(LYING.face - MIDDLE),
-  },
-};
+const line = Object.fromEntries(
+    Object.entries(LYING).map(([k, v]) => [k, short(v)]),
+  ),
+  yarn = { frame: GAPS, radius: short(R), zoom: +(BALL / short(R)).toFixed(3) };
 writeFileSync(
   join(dir, 'kitten.json'),
   `{
@@ -141,10 +147,11 @@ writeFileSync(
   "density": ${DENSITY},
   "start": "sit",
   "needle": ${row(needle)},
-  "apart": ${row(apart)},
+  "yarn": ${row(yarn)},
+  "line": ${row(line)},
   "states": {
 ${Object.entries(states)
-  .map(([k, s]) => `    ${row(k)}: ${row(s)}`)
+  .map(([k, s]) => `    ${row(k)}: ${row(measured(s))}`)
   .join(',\n')}
   },
   "frames": [

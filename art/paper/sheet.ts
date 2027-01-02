@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs in the browser: draws single frames, trims them and hands them to the packer.
+import { drawGaps } from './ball.ts';
 import { finish, theme } from './clips.ts';
 import { anchor, render, SPAN } from './draw.ts';
 import { AXES, drawDouble, drawNeedle, REACH } from './needle.ts';
@@ -8,7 +9,7 @@ import type { Point } from './skeleton.ts';
 interface Order {
   /**
    * Frames to draw. Numbers past the last pose of the kitten stand for the needle: first the swings
-   * of the scarf, then the double needle along each of `AXES`.
+   * of the scarf, then the double needle along each of `AXES`, and at last the gaps of the ball.
    */
   wanted: number[];
   /** Pixels per drawing unit of the kitten. */
@@ -17,6 +18,8 @@ interface Order {
   density: number;
   /** How far the scarf swings in each picture of the needle. */
   swings: number[];
+  /** The radius of the ball in the picture of its gaps, in pixels. */
+  ball: number;
 }
 /** A PNG in base64, and where its pointer or pivot is from its upper left corner. */
 type Cut = [png: string, x: number, y: number];
@@ -33,7 +36,7 @@ function paint(
   c: OffscreenCanvasRenderingContext2D,
   W: number,
   i: number,
-  { density, swings }: Order,
+  { density, swings, ball }: Order,
 ): Point {
   if (i < frames.length) {
     const f = finish(frames[i]);
@@ -42,9 +45,13 @@ function paint(
   }
   if (REACH * density > W / 2) throw new Error('the needle does not fit');
   c.clearRect(0, 0, W, W);
+  const swung = i - frames.length;
+  if (swung === swings.length + AXES.length) {
+    drawGaps(c, ball);
+    return [ball / W, ball / W];
+  }
   c.save();
   c.translate(W / 2, W / 2);
-  const swung = i - frames.length;
   if (swung < swings.length) drawNeedle(c, density, swings[swung]);
   else drawDouble(c, density, AXES[swung - swings.length]);
   c.restore();

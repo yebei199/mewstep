@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { looseEnd } from './ball.ts';
+import { looseEnd, R } from './ball.ts';
 import { finish, theme } from './clips.ts';
 import { LYING, open } from './poses.ts';
 import { LEGS } from './skeleton.ts';
@@ -154,43 +154,137 @@ test('the loose end rests curled and trails while the ball rolls', () => {
 
 /** The white border around everything. */
 const BORDER = 11.5;
+const LINE = ['wait', 'push', 'play', 'kick', 'nap'];
 const clip = (id: string) =>
-  frames.slice(states[id].first, states[id].first + states[id].count);
-test('a state shows either the kitten with its ball, the kitten or the ball', () => {
-  for (const [id, s] of Object.entries(states)) {
-    const ball = /^(yarn|roll)/.test(id),
-      cast = ball ? 'ball' : s.apart ? 'kitten' : 'both';
-    for (let i = 0; i < s.count * variants(id); i++)
-      assert.equal(frames[s.first + i].cast, cast, `${id} ${i}`);
+  frames.slice(
+    states[id].first,
+    states[id].first + states[id].count * variants(id),
+  );
+/** Every state in which the program leaves the kitten where it is. */
+const still = Object.keys(states).filter((id) => states[id].stride === 0);
+test('the kitten and its ball keep to the outline that the program places', () => {
+  for (const f of clip('wait')) {
+    const { spine, legs, yarn } = open(finish(f));
+    for (const [x, , r] of [
+      ...spine,
+      ...Object.values(legs).flatMap((l) => l.bones),
+    ])
+      assert.ok(x - r - BORDER >= LYING.tail, `back ${x - r}`);
+    assert.ok(yarn[0] - R - BORDER >= LYING.ball, `ball ${yarn[0]}`);
   }
-  assert.ok(states.lie.apart && !states.sit.apart);
-});
-test('the lying kitten keeps to the outline that the program places', () => {
-  for (const id of ['lie', 'lie-shuffle'])
+  for (const id of [...still, 'push'])
     for (const f of clip(id)) {
-      const { head, spine, tail, legs } = open(finish(f));
-      for (const [x, y, r] of [...spine, ...tail]) {
-        // While it shuffles, its back may trail a little.
-        const trail = id === 'lie' ? 0 : 15;
-        assert.ok(x - r - BORDER >= LYING.tail - trail, `${id}: tail ${x}`);
-        assert.ok(y + r + BORDER <= LYING.edge, `${id}: belly ${y + r}`);
-      }
+      const picture = finish(f),
+        { head, yarn, legs } = open(picture),
+        loose = Math.max(...looseEnd(picture).map(([x]) => x + 4));
+      assert.ok(
+        yarn[0] + Math.max(R, loose) + BORDER <= LYING.front,
+        `${id}: ball ${yarn[0]}`,
+      );
+      // The head lies on its side while the kitten is on its back.
+      assert.ok(head.x + 95 + BORDER <= LYING.front, `${id}: face ${head.x}`);
+      for (const { paw } of Object.values(legs))
+        assert.ok(
+          paw[0] + paw[2] + BORDER <= LYING.front,
+          `${id}: paw ${paw[0]}`,
+        );
       // The ears are 87 above the middle of the head.
       assert.ok(head.y - 87 - BORDER >= LYING.ears, `${id}: ears ${head.y}`);
+    }
+});
+test('nothing on the line reaches below its upper edge', () => {
+  for (const id of [...still, 'push'])
+    for (const f of clip(id)) {
+      const picture = finish(f),
+        { spine, tail, legs, yarn } = open(picture);
+      const body = Object.values(legs).flatMap((leg) => leg.bones);
+      for (const [, y, r] of [...spine, ...body])
+        assert.ok(y + r + BORDER <= LYING.edge + 1, `${id}: belly ${y + r}`);
+      // A third of a pixel.
+      for (const [, y, r] of tail)
+        assert.ok(y + r + BORDER <= LYING.edge + 1.5, `${id}: tail ${y + r}`);
       for (const { paw } of Object.values(legs))
         assert.ok(paw[1] + paw[3] + BORDER <= LYING.edge, `${id}: paw ${paw}`);
+      assert.ok(yarn[1] + R + BORDER <= LYING.edge, `${id}: ball ${yarn[1]}`);
+      for (const [, y] of looseEnd(picture))
+        assert.ok(
+          yarn[1] + y + 4 + BORDER <= LYING.edge + 1.5,
+          `${id}: yarn ${y}`,
+        );
     }
-  for (const f of clip('lie')) {
-    const { head, legs } = open(finish(f)),
-      [x, , long] = legs.farfore.paw;
-    assert.ok(head.x - 82 - BORDER >= LYING.cheek, `cheek ${head.x}`);
-    assert.ok(Math.max(head.x + 82, x + long) + BORDER <= LYING.face, 'face');
+});
+test('a paw that is down stays at its place while the kitten pushes', () => {
+  const { first, count, stride = 0 } = states.push;
+  assert.ok(stride > 0);
+  for (const leg of LEGS) {
+    // Down is what nobody has lifted. It lasts for two thirds of a round, and a round may begin in the middle of it.
+    const paws = Array.from({ length: 2 * count }, (_, i) => {
+      const [x, y] = open(finish(frames[first + (i % count)])).legs[leg].paw;
+      return { on: x + (stride * i) / count, y };
+    });
+    const ground = Math.max(...paws.map((p) => p.y));
+    let landed: number | undefined,
+      down = 0;
+    for (const { on, y } of paws) {
+      if (y < ground - 0.01) landed = undefined;
+      else {
+        landed ??= on;
+        down++;
+        assert.ok(Math.abs(on - landed) < 0.01, `${leg} slips ${on - landed}`);
+      }
+    }
+    assert.ok(down / count > 1.2, `${leg} is down for ${down} frames`);
   }
 });
-test('the caret calls a kitten that sits or sleeps, and no other', () => {
-  const goals = (id: string) =>
-    (states[id].on ?? []).map((r) => ('goal' in r ? r.goal : r.if));
-  for (const id of ['sit', 'sleep']) assert.ok(goals(id).includes('caret'));
-  for (const id of ['run', 'hug', 'back', 'pat', 'settle'])
-    assert.ok(!goals(id).includes('caret'), id);
+test('the ball rolls as far as it moves and never back while it is pushed', () => {
+  const { first, count, stride = 0 } = states.push;
+  for (let i = 1; i <= count; i++) {
+    const [a, b] = [i - 1, i].map((i) => finish(frames[first + (i % count)])),
+      way = b.parts.yarn[0] - a.parts.yarn[0] + stride / count,
+      turned = b.spin - a.spin + (i === count ? 2 * Math.PI : 0);
+    assert.ok(
+      Math.abs(turned * R - way) < 0.01,
+      `${i}: ${turned * R} of ${way}`,
+    );
+    assert.ok(way > 0, `${i}: back by ${way}`);
+  }
+});
+test('the near forepaw touches the ball when it nudges it, and never reaches into it', () => {
+  const gaps = clip('push').map((f) => {
+    const { legs, yarn } = open(finish(f)),
+      [x, y, long] = legs.nearfore.paw,
+      // How far the ball reaches back at the height of the paw.
+      back = Math.sqrt(Math.max(0, R * R - (y - yarn[1]) ** 2));
+    return yarn[0] - back - (x + long);
+  });
+  const nearest = Math.min(...gaps);
+  assert.ok(nearest > -4 && nearest < 3, `${nearest}`);
+});
+test('a ball on the ground rolls in every bridge on the line', () => {
+  for (const id of still.filter(
+    (id) => id.includes('-') && !/kick|nap/.test(id),
+  ))
+    for (let e = 0; e < variants(id); e++)
+      for (let i = 1; i < states[id].count; i++) {
+        const [a, b] = [i - 1, i].map((i) =>
+            finish(frames[states[id].first + e * states[id].count + i]),
+          ),
+          way = b.parts.yarn[0] - a.parts.yarn[0];
+        assert.ok(Math.abs((b.spin - a.spin) * R - way) < 0.01, `${id} ${i}`);
+      }
+});
+test('every movement on the line goes back to work when somebody types', () => {
+  for (const id of LINE.filter((id) => !['wait', 'push'].includes(id)))
+    assert.ok(
+      states[id].on?.some((r) => r.if === 'typing' && r.go === `${id}-wait`),
+      id,
+    );
+  for (const id of LINE)
+    for (const goal of ['needle', 'caret'])
+      assert.ok(
+        states[id].on?.some(
+          (r) => r.if === 'off' && r.goal === goal && r.go.startsWith(id),
+        ),
+        id,
+      );
 });

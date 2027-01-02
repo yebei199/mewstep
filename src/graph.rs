@@ -5,17 +5,26 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::needle::Needle;
-use crate::perch::Apart;
+use crate::perch::Outline;
+use crate::yarn::Yarn;
 use crate::{Result, ensure};
 
-/// What the kitten runs to.
+/// Where the kitten and its ball belong.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Goal {
-    /// The line that is being written, while the user types.
+    /// On the line that is being written, while the user types.
     Caret,
-    /// The ball, while the kitten is away from it.
-    Ball,
+    /// Beside the needle.
+    Needle,
+}
+
+/// Whether the goal is as high on the screen as the kitten.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Line {
+    Same,
+    Other,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -36,6 +45,8 @@ pub enum When {
     Back,
     Press,
     Scroll,
+    /// A key went down a moment ago, while the kitten is on the line.
+    Typing,
     /// Scrolling has gone on for a while.
     Keen,
     /// No scrolling for this long.
@@ -46,10 +57,13 @@ pub enum When {
     Quiet {
         ms: u32,
     },
-    /// The goal is at least this many pixels away. With `about`, only if it is behind the kitten.
+    /// The goal is at least this many pixels away, and on this line if one is given. With
+    /// `about`, only if it is behind the kitten.
     Off {
         goal: Goal,
         by: f64,
+        #[serde(default)]
+        line: Option<Line>,
         #[serde(default)]
         about: bool,
     },
@@ -60,10 +74,6 @@ pub enum When {
         by: f64,
         #[serde(default)]
         about: bool,
-    },
-    /// The kitten runs beside the rolling ball, this close to its place.
-    Caught {
-        by: f64,
     },
 }
 
@@ -76,12 +86,26 @@ pub struct Manifest {
     pub density: f64,
     start: String,
     pub needle: Needle,
-    /// What a kitten needs to leave its ball. Without it, it stays.
-    pub apart: Option<Apart>,
+    /// How the ball turns. Without it the artwork has to draw that itself.
+    pub yarn: Option<Yarn>,
+    /// What the kitten needs to lie on a line of text. Without it, it stays at the needle.
+    pub line: Option<Outline>,
     states: BTreeMap<String, RawState>,
-    /// Byte offset of each PNG in the frame file, then its hotspot in image pixels.
-    pub frames: Vec<(u64, f64, f64)>,
+    pub frames: Vec<RawFrame>,
 }
+
+/// Byte offset of a PNG in the frame file and its hotspot in image pixels. Then how far the ball
+/// is turned, clockwise in radians, and where its middle is from the hotspot, in pixels at the
+/// size the artwork was made for.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct RawFrame(
+    pub u64,
+    pub f64,
+    pub f64,
+    #[serde(default)] pub Option<f64>,
+    #[serde(default)] pub f64,
+    #[serde(default)] pub f64,
+);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,7 +119,7 @@ struct RawState {
     #[serde(default)]
     flip: bool,
     #[serde(default)]
-    apart: bool,
+    stride: Option<f64>,
     then: RawThen,
     #[serde(default)]
     on: Vec<RawRule>,
@@ -127,6 +151,8 @@ pub struct Graph {
     pub fps: u8,
     pub start: usize,
     pub states: Vec<State>,
+    /// How far the ball is turned in each frame, and where it is, seen from the hotspot.
+    pub balls: Vec<(f64, [f64; 2])>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
@@ -136,8 +162,9 @@ pub struct State {
     pub hold: u8,
     pub lean: bool,
     pub flip: bool,
-    /// Shows the kitten without its ball.
-    pub apart: bool,
+    /// On a line of text only the legs make the way: so many pixels in one round. Any other state
+    /// goes along with the ball.
+    pub stride: Option<f64>,
     pub then: Then,
     pub on: Vec<Rule>,
     repeats: bool,
@@ -145,6 +172,17 @@ pub struct State {
 impl State {
     pub fn loops(&self) -> bool {
         self.repeats
+    }
+    /// A loop whose frames follow the way.
+    pub fn walks(&self) -> bool {
+        self.stride.is_some_and(|stride| stride > 0.)
+    }
+    /// The kitten stays where it is.
+    pub fn rests(&self) -> bool {
+        self.repeats && !self.lean && !self.walks()
+    }
+    pub fn on_line(&self) -> bool {
+        self.stride.is_some()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -171,7 +209,8 @@ impl Manifest {
         ensure!(
             self.frames
                 .iter()
-                .all(|f| f.1.is_finite() && f.2.is_finite()),
+                .flat_map(|f| [f.1, f.2, f.3.unwrap_or(0.), f.4, f.5])
+                .all(|v| v.abs() < 1e6),
             "invalid hotspot"
         );
         self.needle.check(self.frames.len())?;
@@ -195,8 +234,7 @@ impl Manifest {
                     );
                     if let When::Move { travel: far, .. }
                     | When::Off { by: far, .. }
-                    | When::Near { by: far, .. }
-                    | When::Caught { by: far } = rule.when
+                    | When::Near { by: far, .. } = rule.when
                     {
                         ensure!(
                             far.is_finite(),
@@ -221,15 +259,22 @@ impl Manifest {
                 })
                 .collect::<Result<_>>()?;
             let go = find(&raw.then.go)?;
+            let loops = raw.then.go == *name;
+            ensure!(
+                raw.stride.is_none_or(
+                    |s| (0. ..=1000.).contains(&s) && (loops || s == 0.)
+                ),
+                "invalid stride of {name:?}"
+            );
             states.push(State {
-                repeats: raw.then.go == *name,
+                repeats: loops,
                 name: name.clone(),
                 first: raw.first,
                 count: raw.count,
                 hold: raw.hold,
                 lean: raw.lean,
                 flip: raw.flip,
-                apart: raw.apart,
+                stride: raw.stride,
                 then: Then {
                     go,
                     at: raw.then.at,
@@ -255,36 +300,29 @@ impl Manifest {
             );
         }
         let start = find(&self.start)?;
-        ensure!(!states[start].apart, "the kitten starts at its ball");
-        if let Some(apart) = &self.apart {
-            apart.check()?;
-            let ball = find(&apart.ball)?;
-            ensure!(!states[ball].apart, "the ball cannot leave itself");
-            let called = |rule: &Rule| {
-                matches!(
-                    rule.when,
-                    When::Off {
-                        goal: Goal::Caret,
-                        ..
-                    }
-                )
-            };
+        ensure!(
+            !states[start].on_line(),
+            "the kitten starts beside the needle"
+        );
+        if let Some(line) = &self.line {
+            line.check()?;
             ensure!(
-                states[start].on.iter().any(called),
-                "nothing leads from {:?} to the caret",
-                self.start
+                states.iter().any(State::on_line),
+                "nothing happens on the line"
             );
+        }
+        if let Some(yarn) = &self.yarn {
+            yarn.check(self.frames.len())?;
         }
         Ok(Graph {
             fps: self.fps,
             start,
             states,
+            balls: self
+                .frames
+                .iter()
+                .map(|f| (f.3.unwrap_or(0.), [f.4, f.5]))
+                .collect(),
         })
-    }
-}
-
-impl Graph {
-    pub fn find(&self, name: &str) -> Option<usize> {
-        self.states.iter().position(|state| state.name == name)
     }
 }

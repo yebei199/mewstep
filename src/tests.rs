@@ -444,7 +444,7 @@ fn resting() -> (Chase, Instant) {
     let epoch = Instant::now();
     let player = Player::new(theme.graph, epoch);
     let mut chase = Chase::new(player, theme.needle, 1., [500., 500.], epoch)
-        .with_outings(theme.apart);
+        .with_outings(theme.line);
     chase.sample(epoch + MS * 2000);
     assert!(!chase.moves());
     (chase, epoch + MS * 2000)
@@ -538,7 +538,7 @@ fn the_chase_does_not_depend_on_who_looks_when() {
             }
         }
         let pose = chase.sample(epoch + MS * 3000).pose;
-        (chase.ball(), chase.yarn([0., 0.]), pose)
+        (chase.ball(), chase.yarn([0.; 2], [0.; 2]), pose)
     };
     let reference = run(1);
     for every in [3, 10, 17, 1000] {
@@ -549,8 +549,8 @@ fn the_chase_does_not_depend_on_who_looks_when() {
 #[test]
 fn the_yarn_reaches_ahead_to_the_needle_but_stays_on_the_ball() {
     let (chase, _) = resting();
-    let now = chase.yarn([0., 0.]);
-    let ahead = chase.yarn([30., -10.]);
+    let now = chase.yarn([0.; 2], [0.; 2]);
+    let ahead = chase.yarn([30., -10.], [0.; 2]);
     assert!(distance(ahead[0], [now[0][0] + 30., now[0][1] - 10.]) < 1e-9);
     assert_eq!(ahead.last(), Some(&chase.ball()));
     let shift = |i: usize| distance(now[i], ahead[i]);
@@ -636,7 +636,7 @@ fn aiming_hardly_moves_the_scarf() {
 fn the_yarn_connects_its_ends_and_stays_thin() {
     let knots = [[10.25, 20.], [30., 60.], [70., 65.], [90.5, 30.75]];
     for (unit, scale) in [(1., 1), (1., 2), (3., 1)] {
-        let p = thread::draw(&knots, unit, scale);
+        let p = thread::draw(&knots, (0, 1), unit, scale);
         let pixel = |[x, y]: [f64; 2]| -> [u8; 4] {
             let at = |v: f64, edge: i32| {
                 ((v - f64::from(edge)) * f64::from(scale)) as i32
@@ -748,7 +748,7 @@ fn the_wait_does_not_depend_on_who_looks_when() {
             chase.sample(t + MS * ms);
         }
         chase.sample(t + MS * 200);
-        (chase.needle(), chase.yarn([0., 0.]))
+        (chase.needle(), chase.yarn([0.; 2], [0.; 2]))
     };
     let reference = run(1);
     for every in [3, 59, 61, 1000] {
@@ -759,6 +759,38 @@ fn the_wait_does_not_depend_on_who_looks_when() {
 /// The winding of the artwork, turned by hand: the lower end of the last turn at (7.6, 3.2), its
 /// upper end at (6.4, -2.6) for the upright needle and the lower end of the first turn at
 /// (-8.6, 2.8) for the rising one.
+#[test]
+fn the_strips_of_a_long_thread_make_one_picture() {
+    let flat = [[10.3, 20.], [200., 90.5], [420.7, 110.], [700., 60.2]];
+    let steep = flat.map(|[x, y]| [y, -x]);
+    let loose = [[5., 5.], [5., 30.], [20., 45.], [5., 60.]];
+    let short = [[5., 5.], [5.5, 5.], [6., 5.]];
+    let curves: [&[[f64; 2]]; 4] = [&flat, &steep, &loose, &short];
+    for knots in curves {
+        for scale in [1, 2] {
+            let whole = thread::draw(knots, (0, 1), 1., scale);
+            let mut pixels = vec![0u8; whole.pixels.len()];
+            for strip in 0..6 {
+                let p = thread::draw(knots, (strip, 6), 1., scale);
+                assert!(p.width > 0 && p.height > 0);
+                let (x, y) = ((p.x - whole.x) * scale, (p.y - whole.y) * scale);
+                for (i, pixel) in p.pixels.chunks(4).enumerate() {
+                    let i = i as i32;
+                    let (x, y) = (x + i % p.width, y + i / p.width);
+                    if x < whole.width && y < whole.height {
+                        let at = ((y * whole.width + x) * 4) as usize;
+                        pixels[at..at + 4].copy_from_slice(pixel);
+                    }
+                }
+            }
+            // The place of a strip rounds differently.
+            let mut pairs = pixels.iter().zip(&whole.pixels);
+            let near = pairs.all(|(a, b)| a.abs_diff(*b) <= 1);
+            assert!(near, "{knots:?} at {scale}");
+        }
+    }
+}
+
 #[test]
 fn the_thread_starts_at_the_winding_in_every_direction() {
     let mut theme = Theme::builtin().unwrap();
@@ -772,7 +804,7 @@ fn the_thread_starts_at_the_winding_in_every_direction() {
         chase.want(Some(axis), t);
         for ms in [60, 61, 2000] {
             let frame = needle_at(&mut chase, t + MS * ms);
-            let [from, ..] = chase.yarn([0., 0.]);
+            let [from, ..] = chase.yarn([0.; 2], [0.; 2]);
             let off = distance(from, [500. + x, 500. + y]);
             assert!(off < 0.01, "{axis:?} at {ms}: {from:?}");
             let pose = Pose {
@@ -822,12 +854,12 @@ fn a_theme_without_a_double_needle_keeps_its_own() {
     let player = Player::new(theme.graph.clone(), epoch);
     let mut chase = Chase::new(player, theme.needle, 1., [50., 50.], epoch);
     chase.sample(epoch + MS * 3000);
-    let thread = chase.yarn([0., 0.]);
+    let thread = chase.yarn([0.; 2], [0.; 2]);
     chase.want(Some(Axis::Ew), epoch + MS * 3000);
     assert_eq!(chase.due(), None);
     assert!(!chase.moves());
     assert_eq!(needle_at(&mut chase, epoch + MS * 4000), 0);
-    assert_eq!(chase.yarn([0., 0.]), thread);
+    assert_eq!(chase.yarn([0.; 2], [0.; 2]), thread);
 }
 
 /// A kitten at work, and the end of the connection where niri would be.

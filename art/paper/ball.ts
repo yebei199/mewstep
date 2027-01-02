@@ -4,8 +4,9 @@
 import type { Ctx, Picture, Point } from './skeleton.ts';
 
 type Vector = [x: number, y: number, z: number];
-const R = 32,
-  CORAL = [242, 112, 95],
+/** Its radius. */
+export const R = 32;
+const CORAL = [242, 112, 95],
   CREAM = [255, 241, 222],
   /** Width of the loose end. */
   WIDTH = 8;
@@ -14,8 +15,7 @@ const GAP = 0.058,
   PITCH = 0.52,
   /** How wide the gap is where one bundle casts its shadow on the other. */
   SHADOW = 0.085,
-  /** How far every strand bulges at the silhouette, and the coral left unbroken along it. */
-  BULGE = 0.05,
+  /** The coral left unbroken along the silhouette. */
   RIM = 0.11;
 /** Each point of the sphere belongs to the first bundle that reaches it: a belt over the rest. */
 const unit = ([x, y, z]: Vector): Vector => {
@@ -44,62 +44,36 @@ function clearance([x, y, z]: Vector): number {
   }
   return 0;
 }
-/** The colour at a point of the picture of the ball, or null beside it. */
-function colour(x: number, y: number, spin: number): number[] | null {
+/** Whether a point of the picture of the ball is in a gap between two strands. */
+function between(x: number, y: number): boolean {
   const r = Math.hypot(x, y);
-  if (r > 1.06) return null;
-  const cs = Math.cos(spin),
-    sn = Math.sin(spin),
-    X = x * cs - y * sn,
-    Y = x * sn + y * cs;
-  const full = Math.min(
-      1,
-      Math.max(0, clearance([X / (r || 1), Y / (r || 1), 0])) / (PITCH / 2),
-    ),
-    edge = 1.03 - BULGE * (1 - Math.sqrt(1 - (1 - full) ** 2));
-  if (r > edge) return null;
-  if (r > edge - RIM) return CORAL;
-  const out = Math.max(1, r),
-    z = Math.sqrt(Math.max(0, 1 - r * r));
-  return clearance([X / out, Y / out, z]) < GAP ? CREAM : CORAL;
+  // Unbroken coral along the silhouette.
+  if (r > 1 - RIM) return false;
+  return clearance([x, y, Math.sqrt(1 - r * r)]) < GAP;
 }
 
 const SAMPLES = 4;
-/** One pixel of a picture of `n` pixels, red to alpha, averaged over its samples. */
-function pixel(i: number, j: number, n: number, spin: number, k: number) {
-  const sum = [0, 0, 0],
+/**
+ * The gaps between the strands, with the radius of the ball as `long` pixels. The program lays them over every ball it
+ * shows, turned as far as the ball has rolled.
+ */
+export function drawGaps(c: Ctx, long: number) {
+  const n = 2 * long,
+    img = c.createImageData(n, n),
     at = (v: number, sample: number) =>
-      (v + (sample + 0.5) / SAMPLES - n / 2) / (R * k);
-  let hit = 0;
-  for (let t = 0; t < SAMPLES * SAMPLES; t++) {
-    const found = colour(
-      at(i, t % SAMPLES),
-      -at(j, Math.floor(t / SAMPLES)),
-      spin,
-    );
-    if (!found) continue;
-    hit++;
-    for (let m = 0; m < 3; m++) sum[m] += found[m];
+      (v + (sample + 0.5) / SAMPLES) / long - 1;
+  for (let i = 0; i < n * n; i++) {
+    let hit = 0;
+    for (let t = 0; t < SAMPLES * SAMPLES; t++)
+      hit += Number(
+        between(
+          at(i % n, t % SAMPLES),
+          -at(Math.floor(i / n), Math.floor(t / SAMPLES)),
+        ),
+      );
+    img.data.set([...CREAM, (255 * hit) / (SAMPLES * SAMPLES)], i * 4);
   }
-  return hit
-    ? [...sum.map((v) => v / hit), (255 * hit) / (SAMPLES * SAMPLES)]
-    : [0, 0, 0, 0];
-}
-
-let canvas: HTMLCanvasElement | null = null;
-/** The wound sphere, smoothed by taking several samples per pixel of `k` per unit. */
-function sphere(spin: number, k: number): HTMLCanvasElement {
-  canvas ??= document.createElement('canvas');
-  const n = Math.ceil(R * 2 * k) + 6;
-  canvas.width = canvas.height = n;
-  const g = canvas.getContext('2d');
-  if (!g) throw new Error('no 2D canvas');
-  const img = g.createImageData(n, n);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++)
-      img.data.set(pixel(i, j, n, spin, k), (j * n + i) * 4);
-  g.putImageData(img, 0, 0);
-  return canvas;
+  c.putImageData(img, 0, 0);
 }
 
 /** A point of a cubic Bézier curve. */
@@ -147,18 +121,26 @@ export function looseEnd(
   });
 }
 
-/** The ball turns with `spin`; the loose end does not. */
-export function drawYarn(c: Ctx, frame: Picture, k: number) {
+/** The middle of the ball. It changes sides while the kitten turns round. */
+export const middle = ({
+  parts: { yarn },
+  turn,
+}: Pick<Picture, 'parts' | 'turn'>): Point => [
+  yarn[0] * Math.cos(turn * Math.PI),
+  yarn[1],
+];
+
+/** The ball without the gaps between its strands, and its loose end, which does not turn with it. */
+export function drawYarn(c: Ctx, frame: Picture) {
   c.save();
   c.beginPath();
   for (const p of looseEnd(frame)) c.lineTo(...p);
-  c.strokeStyle = `rgb(${CORAL})`;
+  c.strokeStyle = c.fillStyle = `rgb(${CORAL})`;
   c.lineWidth = WIDTH;
   c.lineCap = c.lineJoin = 'round';
   c.stroke();
-  c.scale(Math.cos(frame.turn * Math.PI) < 0 ? -1 : 1, 1);
-  const ball = sphere(frame.spin, k),
-    n = ball.width;
-  c.drawImage(ball, -n / 2 / k, -n / 2 / k, n / k, n / k);
+  c.beginPath();
+  c.arc(0, 0, R * 1.01, 0, 2 * Math.PI);
+  c.fill();
   c.restore();
 }

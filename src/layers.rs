@@ -9,19 +9,27 @@ use crate::{Result, thread};
 
 /// niri's limit for the side of a picture, and how much wider than high the kitten gets.
 const SIDE: u32 = 2048;
+/// A thread that leads to a ball far away comes in so many pictures side by side.
+const STRIPS: usize = 6;
+/// On a fine screen it gets one pixel for four rather than more than this in all. Each costs four
+/// bytes in every refresh.
+const MOST: f64 = 2e5;
 const STRETCH: u32 = 4;
 /// Positions are compared and drawn in this fraction of a pixel.
 const FINE: f64 = 8.;
-/// The kitten, the yarn and the needle, when each has a layer of its own.
-const LAYERS: usize = 3;
+/// The kitten, the thread and the needle. niri has no more layers than that.
+const LAYERS: usize = STRIPS + 2;
 
 /// A picture, described by all that it depends on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Card {
-    /// The kitten without its ball. At the `caret` it is shown even if the pointer is hidden.
+    /// The kitten and its ball away from the needle. At the `caret` they are shown even if the
+    /// pointer is hidden.
     Kitten { pose: Pose, at: Place, caret: bool },
-    /// The thread, and what hangs on it: the ball, and the kitten while it has the ball. They
-    /// share a picture, or a refresh between two would tear them apart.
+    /// A strip of the thread to a ball that is away.
+    Thread { yarn: Vec<Place>, strip: usize },
+    /// The thread with the ball and the kitten. They share a picture, or a refresh between two
+    /// would tear them apart.
     Scene {
         yarn: Vec<Place>,
         pose: Pose,
@@ -50,6 +58,14 @@ impl Card {
         let at = at.into();
         Self::Kitten { pose, at, caret }
     }
+    /// The thread from left to right or from top to bottom.
+    pub fn thread(yarn: &[[f64; 2]]) -> impl Iterator<Item = Self> {
+        let yarn: Vec<_> = yarn.iter().map(|knot| (*knot).into()).collect();
+        (0..STRIPS).map(move |strip| Self::Thread {
+            yarn: yarn.clone(),
+            strip,
+        })
+    }
     pub fn scene(yarn: &[[f64; 2]], pose: Pose, at: [f64; 2]) -> Self {
         let yarn = yarn.iter().map(|knot| (*knot).into()).collect();
         let at = at.into();
@@ -60,10 +76,14 @@ impl Card {
         let unit = brush.unit();
         match self {
             Self::Kitten { pose, at, .. } => brush.figure(pose, *at, scale),
+            Self::Thread { yarn, strip } => {
+                let part = (*strip, STRIPS);
+                Ok(thread::draw(&knots(yarn), part, unit, scale))
+            }
             Self::Scene { yarn, pose, at } => {
                 let ball = brush.figure(pose, *at, scale)?;
-                let yarn: Vec<_> = yarn.iter().map(|k| (*k).into()).collect();
-                Ok(thread::draw(&yarn, unit, scale).under(&ball, scale))
+                let yarn = thread::draw(&knots(yarn), (0, 1), unit, scale);
+                Ok(yarn.under(&ball, scale))
             }
             Self::Needle { frame } => {
                 let pose = Pose {
@@ -74,6 +94,10 @@ impl Card {
             }
         }
     }
+}
+
+fn knots(yarn: &[Place]) -> Vec<[f64; 2]> {
+    yarn.iter().map(|knot| (*knot).into()).collect()
 }
 
 /// How the cards are drawn: the artwork, its height and the pixels of the screens.
@@ -105,6 +129,12 @@ impl Brush<'_> {
     fn scale(&self, card: &Card) -> i32 {
         let most = SIDE / (self.size * STRETCH);
         let scale = match card {
+            Card::Thread { yarn, .. } => {
+                let [w, h] = thread::size(&knots(yarn));
+                let all = w * h / STRIPS as f64;
+                let most = (MOST / all.max(1.)).sqrt().min(64.);
+                self.pointer_scale.min(most as i32)
+            }
             Card::Kitten { caret: true, .. } => self.caret_scale,
             _ => self.pointer_scale,
         };
@@ -138,14 +168,14 @@ impl Layers {
         }
         let mut messages = Vec::new();
         for (layer, card) in cards {
-            messages.extend(self.put(layer, card, brush)?);
+            messages.push(self.put(layer, card, brush)?);
         }
         for (layer, shown) in self.0.iter_mut().enumerate().skip(count) {
             if shown.take().is_some() {
-                messages.extend(clear(layer));
+                messages.push(clear(layer));
             }
         }
-        Ok(messages)
+        Ok(messages.concat())
     }
 
     /// While the pointer is hidden, only a kitten at the caret can be seen. niri keeps the rest.
@@ -155,6 +185,11 @@ impl Layers {
         brush: &mut Brush,
     ) -> Result<Vec<u8>> {
         self.put(0, card, brush)
+    }
+
+    pub fn show_needle(&self) -> bool {
+        let needle = |s: &Shown| matches!(s.card, Card::Needle { .. });
+        self.0.iter().flatten().any(needle)
     }
 
     /// Take away a kitten that does not need the pointer.
@@ -214,10 +249,8 @@ fn show(layer: usize, shown: &Shown, picture: &Picture) -> Vec<u8> {
             "x": picture.x, "y": picture.y,
         },
     });
-    let mut message = header.to_string().into_bytes();
-    message.push(b'\n');
-    message.extend(&picture.pixels);
-    message
+    let header = format!("{header}\n");
+    [header.as_bytes(), &picture.pixels].concat()
 }
 
 fn clear(layer: usize) -> Vec<u8> {

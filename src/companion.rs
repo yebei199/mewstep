@@ -171,6 +171,9 @@ impl Companion {
         if let Some(body) = message.get("typing") {
             let at = self.when(body);
             self.writing.key(at);
+            if let Some(chase) = &mut self.chase {
+                chase.key(at);
+            }
         }
         let number = |v: &Value| v.as_f64().unwrap_or(0.);
         if let Some(body) = message.get("motion") {
@@ -182,13 +185,14 @@ impl Companion {
                     let player = Player::new(self.theme.graph.clone(), at);
                     let needle = self.theme.needle.clone();
                     let mut chase = Chase::new(player, needle, unit, to, at)
-                        .with_outings(self.theme.apart.clone());
+                        .with_outings(self.theme.line);
                     chase.want(self.axis, at);
                     chase
                 })
                 .point(to, at);
             self.trail.add(at, to);
             self.writing.pointer(to, at);
+            self.hurry();
             return;
         }
         let (body, input) = if let Some(body) = message.get("scroll") {
@@ -210,6 +214,14 @@ impl Companion {
         self.writing.mouse();
         if let Some(chase) = &mut self.chase {
             chase.react(input, at);
+        }
+        self.hurry();
+    }
+
+    /// Do not wait for a refresh before the needle is shown again.
+    fn hurry(&mut self) {
+        if !self.layers.show_needle() {
+            self.due = None;
         }
     }
 
@@ -296,7 +308,7 @@ impl Companion {
         let Some(chase) = &self.chase else {
             return Ok(sample.deadline);
         };
-        let (yarn, ball) = (chase.yarn(lead), chase.ball());
+        let (yarn, ball) = (chase.yarn(lead, sample.yarn), chase.ball());
         let needle = Card::Needle {
             frame: chase.needle(),
         };
@@ -306,25 +318,28 @@ impl Companion {
             pointer_scale: self.scale,
             caret_scale: self.caret_scale,
         };
-        let mut deadline = sample.deadline;
-        let messages = if sample.apart {
-            let (place, rolling) = chase.outing(now);
-            let kitten = Card::kitten(sample.pose, place, chase.called());
-            if self.visible {
-                deadline = deadline.min(rolling.deadline);
-                let scene = Card::scene(&yarn, rolling.pose, ball);
-                self.layers.lay(vec![kitten, scene, needle], &mut brush)
-            } else {
+        let messages = if let Some(place) = chase.away() {
+            let caret = chase.called();
+            let kitten = Card::kitten(sample.pose, place, caret);
+            if !self.visible {
                 self.layers.lay_lowest(kitten, &mut brush)
+            } else if caret && !self.writing.seeks_pointer() {
+                // Nobody looks at the pointer.
+                self.layers.lay(vec![kitten], &mut brush)
+            } else {
+                let mut cards = vec![kitten];
+                cards.extend(Card::thread(&yarn));
+                cards.push(needle);
+                self.layers.lay(cards, &mut brush)
             }
         } else if self.visible {
             let scene = Card::scene(&yarn, sample.pose, ball);
             self.layers.lay(vec![scene, needle], &mut brush)
         } else {
-            return Ok(deadline);
+            return Ok(sample.deadline);
         }?;
         self.write(&messages)?;
-        Ok(deadline)
+        Ok(sample.deadline)
     }
 
     /// A closed connection is no error here: niri's last words may still wait to be read.

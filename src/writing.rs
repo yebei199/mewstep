@@ -28,6 +28,8 @@ pub struct Writing {
     steady: Option<Area>,
     goes_on: bool,
     pointer: Option<Pointer>,
+    /// The pointer has moved, and nobody has typed since it has come to rest.
+    sought: bool,
 }
 struct Pointer {
     /// Where it last stood still.
@@ -39,6 +41,9 @@ struct Pointer {
 impl Writing {
     pub fn key(&mut self, now: Instant) {
         self.update(now);
+        if self.pointer.as_ref().is_none_or(|p| p.moved + STILL <= now) {
+            self.sought = false;
+        }
         self.keys.push_back(now);
         if self.keys.len() > KEYS {
             self.keys.pop_front();
@@ -65,6 +70,7 @@ impl Writing {
             Some(p) => p.stood,
             None => to,
         };
+        self.sought = true;
         self.pointer = Some(Pointer {
             stood,
             at: to,
@@ -73,6 +79,11 @@ impl Writing {
         if (to[0] - stood[0]).hypot(to[1] - stood[1]) > TREMBLE {
             self.mouse();
         }
+    }
+
+    /// Whether the user looks for the pointer, even if only to push it aside.
+    pub fn seeks_pointer(&self) -> bool {
+        self.sought
     }
 
     /// The user has gone over to the mouse.
