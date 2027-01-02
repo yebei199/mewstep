@@ -25,6 +25,9 @@ frames, which are built into the program. The last two talk over
 | To change | Edit |
 | --- | --- |
 | How the ball and the thread move | [chase.rs](../../src/chase.rs) |
+| What counts as writing | [writing.rs](../../src/writing.rs) |
+| Where the kitten lies on a line | [perch.rs](../../src/perch.rs) |
+| How it gets there and back | [outing.rs](../../src/outing.rs) |
 | How the scarf swings | [needle.rs](../../src/needle.rs) |
 | Which movement follows which, and when | [clips.ts](../../art/paper/clips.ts) |
 | What such a rule can react to | [playback.rs](../../src/playback.rs), [graph.rs](../../src/graph.rs) |
@@ -32,6 +35,7 @@ frames, which are built into the program. The last two talk over
 | How the thread looks | [thread.rs](../../src/thread.rs) |
 | Where the pointer is expected at the next refresh | [trail.rs](../../src/trail.rs) |
 | What is said to niri, and when to draw | [companion.rs](../../src/companion.rs) |
+| Which pictures niri gets, and in which layer | [layers.rs](../../src/layers.rs) |
 | How the chosen size is kept | [settings.rs](../../src/settings.rs) |
 
 [Decisions](../adr/README.md) · [Changes](../changelog/README.md) · [Design archive](../README.md)

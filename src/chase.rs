@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The needle follows the pointer exactly. A thread ties a ball to it, and the kitten follows the
 //! ball. Slack in the thread absorbs small corrections, so aiming does not disturb the kitten.
+//! While the user writes, the kitten leaves the ball where it is and runs to the caret.
 use std::time::{Duration, Instant};
 
 use crate::edge::{Axis, Edge};
+use crate::graph::Goal;
 use crate::needle::{Needle, Swing};
-use crate::playback::{Input, Player, Sample};
+use crate::outing::{Outing, Weight};
+use crate::perch::{Apart, Spot};
+use crate::playback::{Bearing, Input, Player, Sample};
+use crate::theme::Pose;
 
 type Point = [f64; 2];
 
@@ -31,6 +36,9 @@ const PULL: f64 = 7.5;
 /// The kitten does not run after a ball slower than this, in pixels per second.
 const CREEP: f64 = 45.;
 
+/// A goal this close to straight above or below is on neither side.
+const ASIDE: f64 = 24.;
+
 /// How the thread hangs between the needle and the ball.
 const NODES: usize = 9;
 const LENGTH: f64 = 34.;
@@ -47,7 +55,13 @@ pub fn needle_zoom(unit: f64) -> f64 {
 }
 
 pub struct Chase {
+    /// The kitten, with its ball unless there is an outing.
     player: Player,
+    outing: Option<Outing>,
+    /// What the artwork needs for an outing.
+    apart: Option<Apart>,
+    /// Where the kitten is wanted on the line that is being written.
+    perch: Option<Point>,
     needle: Needle,
     swing: Swing,
     edge: Edge,
@@ -59,8 +73,7 @@ pub struct Chase {
     tip: Point,
     /// The ball's place to the right of the point, on its way between `LEFT` and `RIGHT`.
     place: f64,
-    ball: Point,
-    velocity: Point,
+    ball: Weight,
     speed: f64,
     pulled: bool,
     thread: [Point; NODES],
@@ -78,6 +91,9 @@ impl Chase {
     ) -> Self {
         let mut chase = Self {
             player,
+            outing: None,
+            apart: None,
+            perch: None,
             swing: Swing::new(&needle, tip[0]),
             needle,
             edge: Edge::default(),
@@ -86,17 +102,21 @@ impl Chase {
             clock: now,
             tip,
             place: LEFT,
-            ball: tip,
-            velocity: [0.; 2],
+            ball: Weight::default(),
             speed: 0.,
             pulled: false,
             thread: [tip; NODES],
             before: [tip; NODES],
             settled: false,
         };
-        chase.ball = chase.goal();
+        chase.ball = Weight::resting(chase.goal());
         chase.lay();
         chase
+    }
+    /// Artwork that can show the kitten and its ball apart lets the kitten go to the caret.
+    pub fn with_outings(mut self, apart: Option<Apart>) -> Self {
+        self.apart = apart;
+        self
     }
 
     fn goal(&self) -> Point {
@@ -110,7 +130,7 @@ impl Chase {
     }
     /// Stretch the thread straight from the needle to the ball.
     fn lay(&mut self) {
-        let (from, to) = (self.knot(), self.ball);
+        let (from, to) = (self.knot(), self.ball.at);
         for (i, node) in self.thread.iter_mut().enumerate() {
             let k = i as f64 / (NODES - 1) as f64;
             *node = [0, 1].map(|i| from[i] + (to[i] - from[i]) * k);
@@ -122,8 +142,8 @@ impl Chase {
     pub fn resize(&mut self, unit: f64) {
         if self.unit != unit {
             self.unit = unit;
-            self.ball = self.goal();
-            self.velocity = [0.; 2];
+            self.ball = Weight::resting(self.goal());
+            self.perch = None;
             self.lay();
         }
     }
@@ -162,12 +182,50 @@ impl Chase {
         }
     }
 
+    /// Somebody writes here, or nobody writes any more.
+    pub fn call(&mut self, spot: Option<&Spot>, now: Instant) {
+        self.advance(now);
+        let apart = self.apart.as_ref();
+        let perch = apart
+            .zip(spot)
+            .and_then(|(a, spot)| a.lie.perch(self.perch, spot, self.unit));
+        if self.perch != perch {
+            self.perch = perch;
+            self.settled = false;
+        }
+    }
+    /// Whether the kitten is wanted at the caret.
+    pub fn called(&self) -> bool {
+        self.perch.is_some()
+    }
+    /// Nobody watches: a kitten on an outing is back beside its ball at once.
+    pub fn home(&mut self, now: Instant) {
+        self.advance(now);
+        if let Some(mut outing) = self.outing.take() {
+            let left = outing.yarn.faces_left(self.clock);
+            self.player = self.player.anew(left, self.clock);
+            self.settled = false;
+        }
+    }
+    /// The place of a kitten without its ball, and how the ball looks without the kitten.
+    pub fn outing(&self, now: Instant) -> (Point, Sample) {
+        match &self.outing {
+            Some(outing) => (outing.kitten.at, outing.yarn.sample(now)),
+            // It leaves at this very moment.
+            None => {
+                let pose = self.player.sample(now).pose;
+                let yarn = self.yarn_alone(pose.mirror);
+                (self.beside(&pose), yarn.sample(now))
+            }
+        }
+    }
+
     /// Whether anything but the pose changes by itself.
     pub fn moves(&self) -> bool {
         !self.settled
     }
     pub fn ball(&self) -> Point {
-        self.ball
+        self.ball.at
     }
     /// The frame that shows the needle.
     pub fn needle(&self) -> usize {
@@ -229,31 +287,121 @@ impl Chase {
     }
 
     fn step(&mut self) {
-        let left = self.player.faces_left(self.clock);
+        let clock = self.clock;
+        let left = self.roller().faces_left(clock);
         let place = if left { LEFT } else { RIGHT };
         self.place += (place - self.place) * (1. - (-H / CROSSING).exp());
-        let before = self.ball;
+        let before = self.ball.at;
         self.pull();
-        let moved = [0, 1].map(|i| self.ball[i] - before[i]);
+        let moved = [0, 1].map(|i| self.ball.at[i] - before[i]);
         let speed = moved[0].hypot(moved[1]) / H;
         self.speed += (speed - self.speed) * (1. - (-H / 0.03f64).exp());
         if self.speed >= CREEP * self.unit {
             let [dx, dy] = moved.map(|d| d / self.unit);
-            self.player.react(Input::Move(dx, dy), self.clock);
+            self.roller().react(Input::Move(dx, dy), clock);
         }
+        let there = self.walk(moved.map(|d| d / H));
         let calm = self.swing.step(self.tip[0], needle_zoom(self.unit), H);
         let sway = self.hang();
         self.settled = !self.pulled
+            && there
             && calm
             && sway < 0.004
             && (place - self.place).abs() < 0.5
             && self.speed < 1.;
     }
 
+    /// Whoever shows the ball: the kitten, or the ball alone.
+    fn roller(&mut self) -> &mut Player {
+        match &mut self.outing {
+            Some(outing) => &mut outing.yarn,
+            None => &mut self.player,
+        }
+    }
+    fn yarn_alone(&self, left: bool) -> Player {
+        let name = self.apart.as_ref().map(|apart| apart.ball.as_str());
+        self.player
+            .other(name.unwrap_or_default(), left, self.clock)
+    }
+    /// The middle of a kitten in this pose with its ball.
+    fn beside(&self, pose: &Pose) -> Point {
+        let far = self.apart.as_ref().map_or(0., |apart| apart.beside);
+        let (sin, cos) = pose.tilt.sin_cos();
+        let side = if pose.mirror { far } else { -far };
+        let [x, y] = self.ball.at;
+        [x + side * cos * self.unit, y - far * sin * self.unit]
+    }
+
+    /// Let the kitten change its place without the ball, which rolls at this velocity. Returns
+    /// whether the kitten is where it should be.
+    fn walk(&mut self, velocity: Point) -> bool {
+        let clock = self.clock;
+        let apart = self.player.apart(clock);
+        if apart && self.outing.is_none() {
+            let pose = self.player.sample(clock).pose;
+            let yarn = self.yarn_alone(pose.mirror);
+            self.outing = Some(Outing::new(yarn, self.beside(&pose)));
+        } else if !apart && self.outing.take().is_some() && self.player.rests()
+        {
+            self.player.arrive();
+        }
+        let Some(mut outing) = self.outing.take() else {
+            // Whether the caret is near matters only once the kitten is on its way.
+            let bearing = self.perch.map(|perch| {
+                let way = perch[0] - self.ball.at[0];
+                self.bearing(Goal::Caret, way, f64::INFINITY)
+            });
+            self.player.seek(bearing, clock);
+            return self.perch.is_none() || self.player.stays();
+        };
+        let (goal, target) = match self.perch {
+            Some(perch) => (Goal::Caret, Weight::resting(perch)),
+            None => {
+                let pose = Pose {
+                    mirror: outing.yarn.faces_left(clock),
+                    tilt: self.player.tilt(),
+                    ..Pose::default()
+                };
+                let at = self.beside(&pose);
+                (Goal::Ball, Weight { at, velocity })
+            }
+        };
+        let rests = self.player.rests();
+        let [dx, dy] = outing.step(&target, rests, self.unit, H);
+        if dx.hypot(dy) >= CREEP * self.unit * H {
+            let [dx, dy] = [dx, dy].map(|d| d / self.unit);
+            self.player.react(Input::Move(dx, dy), clock);
+        }
+        let [x, y] = outing.way(target.at);
+        let far = x.hypot(y) / self.unit;
+        let moves = outing.moves();
+        self.outing = Some(outing);
+        let bearing = self.bearing(goal, x, far);
+        self.player.seek(Some(bearing), clock);
+        goal == Goal::Caret && !moves && self.player.stays()
+    }
+    /// `x` is the way to the goal in pixels of the screen, and `far` its length.
+    fn bearing(&mut self, goal: Goal, x: f64, far: f64) -> Bearing {
+        let (clock, pulled) = (self.clock, self.pulled);
+        // On a line of text the kitten always faces the caret.
+        let end_left = goal == Goal::Ball && self.roller().faces_left(clock);
+        Bearing {
+            goal,
+            far,
+            way_left: if x.abs() > ASIDE * self.unit {
+                x < 0.
+            } else {
+                end_left
+            },
+            end_left,
+            rolling: goal == Goal::Ball && pulled,
+        }
+    }
+
     /// Move the ball towards its place once the slack is used up.
     fn pull(&mut self) {
         let goal = self.goal();
-        let way = [0, 1].map(|i| goal[i] - self.ball[i]);
+        let way = [0, 1].map(|i| goal[i] - self.ball.at[i]);
         let far = way[0].hypot(way[1]);
         if !self.pulled {
             if far <= SLACK * self.unit {
@@ -262,30 +410,27 @@ impl Chase {
             self.pulled = true;
             // Mostly up or down: stay on this side.
             if way[0].abs() > 0.3 * far {
-                self.player.set_off(way[0] < 0., self.clock);
+                let clock = self.clock;
+                self.roller().set_off(way[0] < 0., clock);
             }
         }
-        for i in [0, 1] {
-            let force = PULL * PULL * way[i] - 2. * PULL * self.velocity[i];
-            self.velocity[i] += force * H;
-            self.ball[i] += self.velocity[i] * H;
-        }
+        self.ball.pull(goal, [0.; 2], PULL, H);
         // A taut thread drags the ball along without giving it any swing.
-        let (far, most) = (apart(self.ball, goal), LONG * self.unit);
+        let (far, most) = (apart(self.ball.at, goal), LONG * self.unit);
         if far > most {
-            self.ball =
-                [0, 1].map(|i| goal[i] + (self.ball[i] - goal[i]) * most / far);
+            self.ball.at = [0, 1]
+                .map(|i| goal[i] + (self.ball.at[i] - goal[i]) * most / far);
         }
-        let [vx, vy] = self.velocity;
+        let [vx, vy] = self.ball.velocity;
         if far < 4. * self.unit && vx.hypot(vy) < 30. * self.unit {
             self.pulled = false;
-            self.velocity = [0.; 2];
+            self.ball.velocity = [0.; 2];
         }
     }
 
     /// Let the thread hang between needle and ball. Returns the largest movement of a node.
     fn hang(&mut self) -> f64 {
-        let (from, to) = (self.knot(), self.ball);
+        let (from, to) = (self.knot(), self.ball.at);
         let long = (LENGTH * self.unit).max(apart(from, to) * 1.03);
         let link = long / (NODES - 1) as f64;
         let keep = (-H * DRAG).exp();

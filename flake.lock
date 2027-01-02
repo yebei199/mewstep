@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798609410,
-        "narHash": "sha256-eYT1fh49vdqW9JlGFDqYXwvRn9EoF8e9XvxhU05PR4A=",
+        "lastModified": 1798843991,
+        "narHash": "sha256-OBYSmdv75lg4uuCV8N4C2c4JOenl7DivHpiuDm5H53Y=",
         "owner": "yebei199",
         "repo": "niri",
-        "rev": "3cbf9cdeb83097ccb0bf5dcc5e124fcc6a90b675",
+        "rev": "8baae4f29d7d48b41af1a4c9ba392a1570f7448f",
         "type": "github"
       },
       "original": {

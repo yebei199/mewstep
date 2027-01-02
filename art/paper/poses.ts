@@ -9,6 +9,7 @@ import type {
   LegName,
   Parts,
   Paw,
+  Picture,
   Point,
   Pose,
   Sketch,
@@ -16,7 +17,8 @@ import type {
 } from './skeleton.ts';
 import { GAPS, LEGS, TAIL } from './skeleton.ts';
 
-export type PoseName = 'brake' | 'sit' | 'pat' | 'hug' | 'back' | 'sleep';
+export type PoseName =
+  'brake' | 'sit' | 'pat' | 'hug' | 'back' | 'sleep' | 'lie';
 const SHEET: Record<PoseName, Sketch> = {
   brake: {
     ball: [578, 366],
@@ -373,8 +375,71 @@ const SHEET: Record<PoseName, Sketch> = {
       [1328, 780],
     ],
     gaps: { thigh: [4.2, -2.8, 0], tail: [0.6, -4.2, 0], head: [-4, -1.8, 0] },
-    front: ['farfore', 'nearfore'],
+    chin: ['farfore', 'nearfore'],
     shut: 1,
+  },
+  // A loaf on the edge of a line, which is 27 below. The legs are under the body.
+  lie: {
+    ball: [80, 0],
+    head: { at: [4, -60], size: 1, yaw: 22, roll: 2, pitch: -2 },
+    spine: [
+      [-192, -23, 50],
+      [-154, -40, 66],
+      [-102, -42, 66],
+      [-50, -30, 54],
+      [-14, -10, 37],
+    ],
+    tail: [
+      [-238, 7, 17],
+      [-214, 11.5, 15],
+      [-176, 14, 13.5],
+      [-136, 14, 13],
+      [-106, 6, 12.5],
+      [-96, -14, 12],
+      [-110, -32, 11.5],
+      [-130, -30, 11],
+    ],
+    nearhind: [
+      [-172, -14, 41],
+      [-168, -12, 38],
+      [-160, -8, 30],
+      [-152, 4, 14],
+      [-144, 11, 18.5, 13.5, 0],
+    ],
+    farhind: [
+      [-150, -10, 30],
+      [-146, -4, 26],
+      [-140, 4, 18],
+      [-136, 10, 11],
+      [-128, 11, 14, 11, 0],
+    ],
+    nearfore: [
+      [-20, -8, 32],
+      [-2, 6, 20],
+      [6, 13, 13],
+      [10, 15, 12],
+      [18, 15.5, 20, 12, 0],
+    ],
+    farfore: [
+      [10, -6, 26],
+      [30, 6, 18],
+      [44, 12, 13],
+      [50, 14.5, 12],
+      [60, 15.5, 19, 12, 0],
+    ],
+    bib: [
+      [-8, -18],
+      [6, -18],
+      [8, -13],
+      [6, -7],
+      [0, -3],
+      [-4, -3],
+      [-8, -7],
+      [-10, -13],
+    ],
+    gaps: { head: [-4, -1.8, 0] },
+    under: ['farhind', 'nearhind'],
+    wrap: 4,
   },
 };
 
@@ -455,6 +520,7 @@ function flatten(p: Sketch): Pose {
     spine: p.spine.flatMap(([x, y, r]) => [X(x), Y(y), r]),
     tail: [X(nodes[0][0]), Y(nodes[0][1]), step, ...bend],
     tailfat: nodes.map((q) => q[2]),
+    wrap: [p.wrap ?? 0],
     bib: p.bib.flatMap(([x, y]) => [X(x), Y(y)]),
     gaps: GAPS.flatMap((k) => p.gaps[k] ?? [0, 0, 0]),
     mood: [p.shut ?? 0],
@@ -470,7 +536,12 @@ function flatten(p: Sketch): Pose {
       (l[4][4] * Math.PI) / 180,
     ];
   }
-  return { parts, front: p.front ?? [] };
+  return {
+    parts,
+    front: p.front ?? [],
+    chin: p.chin ?? [],
+    under: p.under ?? [],
+  };
 }
 export const POSES = Object.fromEntries(
   Object.entries(SHEET).map(([k, p]) => [k, flatten(p)]),
@@ -529,8 +600,18 @@ function fix(l: Leg, shin: number, foot: number, k: number) {
 }
 export const STRIDE = RUN.map(stride);
 
+/** The outline of the lying kitten with its white border, seen from the ball, and where the right side of the caret is. */
+export const LYING = {
+  tail: -347,
+  ears: -163,
+  edge: 41,
+  caret: 8,
+  cheek: -170,
+  face: 30,
+};
+
 /** 解包成好读的名字，给绘图用。 */
-export function open(parts: Parts) {
+export function open({ parts, floor }: Pick<Picture, 'parts' | 'floor'>) {
   const pick = (a: number[], n: number) =>
     Array.from({ length: a.length / n }, (_, i) => a.slice(i * n, i * n + n));
   const [x, y, size, yaw, roll, pitch] = parts.head,
@@ -538,10 +619,13 @@ export function open(parts: Parts) {
   for (let i = 0; i < TAIL; i++) {
     const [px, py] = tail[i],
       a = parts.tail[3 + i];
+    // A tail that swings round on the ground only looks shorter on its way.
+    const r = parts.tailfat[i + 1],
+      y = py + Math.sin(a) * parts.tail[2];
     tail.push([
       px + Math.cos(a) * parts.tail[2],
-      py + Math.sin(a) * parts.tail[2],
-      parts.tailfat[i + 1],
+      Math.min(y, Math.max(py, floor - r)),
+      r,
     ]);
   }
   const legs = Object.fromEntries(
@@ -554,6 +638,7 @@ export function open(parts: Parts) {
     head: { x, y, size, yaw, roll, pitch },
     spine: pick(parts.spine, 3) as Knot[],
     tail,
+    wrap: parts.wrap[0],
     legs,
     bib: pick(parts.bib, 2) as Point[],
     gaps: Object.fromEntries(

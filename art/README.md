@@ -8,17 +8,20 @@ because every new pack would stay in the history of the repository forever.
 
 Everything in [paper/](paper/) is code. No model, texture or font is involved.
 
-| File                             | Contents                                                                                        |
-| -------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [skeleton.ts](paper/skeleton.ts) | Names, counts and types of the joints                                                           |
-| [poses.ts](paper/poses.ts)       | Sitting, slapping, hugging, juggling, sleeping and braking: joints, thickness, paws, chest      |
-| [run-keys.ts](paper/run-keys.ts) | Eight key poses of one gallop stride                                                            |
-| [clips.ts](paper/clips.ts)       | How each movement plays, the bridges between them, and the rules that lead from one to the next |
-| [draw.ts](paper/draw.ts)         | Joints to paper: skin, face, whiskers, cream gaps and the white border                          |
-| [ball.ts](paper/ball.ts)         | The ball of yarn and its loose end                                                              |
-| [needle.ts](paper/needle.ts)     | The needle with its scarf, the double-pointed one and where the thread is tied                  |
-| [sheet.ts](paper/sheet.ts)       | Runs in the browser: draws and trims single frames for the packer                               |
-| [pack.ts](paper/pack.ts)         | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames`            |
+| File                             | Contents                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [skeleton.ts](paper/skeleton.ts) | Names, counts and types of the joints                                                          |
+| [poses.ts](paper/poses.ts)       | Sitting, slapping, hugging, juggling, sleeping, lying, braking: joints, thickness, paws, chest |
+| [run-keys.ts](paper/run-keys.ts) | Eight key poses of one gallop stride                                                           |
+| [motion.ts](paper/motion.ts)     | What movements are built from: a frame, moving a paw, and the bridge between two poses         |
+| [moves.ts](paper/moves.ts)       | How each movement plays                                                                        |
+| [clips.ts](paper/clips.ts)       | The states, the rules that lead from one to the next, and the numbered frames                  |
+| [draw.ts](paper/draw.ts)         | Joints to paper: skin, face, whiskers, cream gaps and the white border                         |
+| [ball.ts](paper/ball.ts)         | The ball of yarn and its loose end                                                             |
+| [needle.ts](paper/needle.ts)     | The needle with its scarf, the double-pointed one and where the thread is tied                 |
+| [sheet.ts](paper/sheet.ts)       | Runs in the browser: draws and trims single frames for the packer                              |
+| [pack.ts](paper/pack.ts)         | Draws and trims every frame and writes `theme/kitten.json` and `theme/kitten.frames`           |
+| [preview.ts](paper/preview.ts)   | Films the program for the release preview, with text from [letters.ts](paper/letters.ts)       |
 
 The spine has five joints, the tail thirteen and each leg four and a paw.
 A bridge lets the head arrive first and the tip of the tail last. The poses

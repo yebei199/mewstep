@@ -5,7 +5,18 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::needle::Needle;
+use crate::perch::Apart;
 use crate::{Result, ensure};
+
+/// What the kitten runs to.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Goal {
+    /// The line that is being written, while the user types.
+    Caret,
+    /// The ball, while the kitten is away from it.
+    Ball,
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(tag = "if", rename_all = "lowercase", deny_unknown_fields)]
@@ -35,6 +46,25 @@ pub enum When {
     Quiet {
         ms: u32,
     },
+    /// The goal is at least this many pixels away. With `about`, only if it is behind the kitten.
+    Off {
+        goal: Goal,
+        by: f64,
+        #[serde(default)]
+        about: bool,
+    },
+    /// The goal rests and is at most this many pixels away. With `about`, only if the kitten has
+    /// to face the other way there.
+    Near {
+        goal: Goal,
+        by: f64,
+        #[serde(default)]
+        about: bool,
+    },
+    /// The kitten runs beside the rolling ball, this close to its place.
+    Caught {
+        by: f64,
+    },
 }
 
 #[derive(Deserialize)]
@@ -46,6 +76,8 @@ pub struct Manifest {
     pub density: f64,
     start: String,
     pub needle: Needle,
+    /// What a kitten needs to leave its ball. Without it, it stays.
+    pub apart: Option<Apart>,
     states: BTreeMap<String, RawState>,
     /// Byte offset of each PNG in the frame file, then its hotspot in image pixels.
     pub frames: Vec<(u64, f64, f64)>,
@@ -62,6 +94,8 @@ struct RawState {
     lean: bool,
     #[serde(default)]
     flip: bool,
+    #[serde(default)]
+    apart: bool,
     then: RawThen,
     #[serde(default)]
     on: Vec<RawRule>,
@@ -102,6 +136,8 @@ pub struct State {
     pub hold: u8,
     pub lean: bool,
     pub flip: bool,
+    /// Shows the kitten without its ball.
+    pub apart: bool,
     pub then: Then,
     pub on: Vec<Rule>,
     repeats: bool,
@@ -157,10 +193,14 @@ impl Manifest {
                         rule.entries > 0,
                         "a rule of {name:?} has no entries"
                     );
-                    if let When::Move { travel, .. } = rule.when {
+                    if let When::Move { travel: far, .. }
+                    | When::Off { by: far, .. }
+                    | When::Near { by: far, .. }
+                    | When::Caught { by: far } = rule.when
+                    {
                         ensure!(
-                            travel.is_finite(),
-                            "invalid travel in {name:?}"
+                            far.is_finite(),
+                            "invalid distance in {name:?}"
                         );
                     }
                     let timeout = match rule.when {
@@ -189,6 +229,7 @@ impl Manifest {
                 hold: raw.hold,
                 lean: raw.lean,
                 flip: raw.flip,
+                apart: raw.apart,
                 then: Then {
                     go,
                     at: raw.then.at,
@@ -213,10 +254,37 @@ impl Manifest {
                 state.name
             );
         }
+        let start = find(&self.start)?;
+        ensure!(!states[start].apart, "the kitten starts at its ball");
+        if let Some(apart) = &self.apart {
+            apart.check()?;
+            let ball = find(&apart.ball)?;
+            ensure!(!states[ball].apart, "the ball cannot leave itself");
+            let called = |rule: &Rule| {
+                matches!(
+                    rule.when,
+                    When::Off {
+                        goal: Goal::Caret,
+                        ..
+                    }
+                )
+            };
+            ensure!(
+                states[start].on.iter().any(called),
+                "nothing leads from {:?} to the caret",
+                self.start
+            );
+        }
         Ok(Graph {
             fps: self.fps,
-            start: find(&self.start)?,
+            start,
             states,
         })
+    }
+}
+
+impl Graph {
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.states.iter().position(|state| state.name == name)
     }
 }

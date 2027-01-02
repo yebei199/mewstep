@@ -20,6 +20,8 @@ const HERTZ: u32 = 240;
 const REPORTS: u32 = 4;
 /// Poses of the sitting kitten per second, and some patience.
 const POSES: usize = 30 + 3;
+/// The same for the kitten that lies at the caret.
+const LYING: usize = 15 + 3;
 const SECOND: Duration = Duration::from_secs(1);
 /// The kitten moves in steps of this length. Looking twice during one shows the same picture.
 const STEP: Duration = Duration::from_millis(4);
@@ -237,6 +239,25 @@ fn the_kitten_keeps_up_and_costs_little() {
         sleep(SECOND / 4);
         let (cost, messages) = stage.watch(SECOND);
         assert_eq!((messages, cost.wakes), (0, 0), "a hidden kitten sleeps");
+
+        // Somebody writes without touching the mouse.
+        let caret = json!({"x": 900, "y": 600, "width": 8, "height": 20, "scale": scale});
+        stage.say(json!({"caret": caret}));
+        for _ in 0..6 {
+            stage.say(json!({"typing": {}}));
+        }
+        sleep(SECOND * 3);
+        let (cost, pictures) = stage.watch(SECOND * 3);
+        println!(
+            "scale {scale}, lying: {pictures} pictures and {:?} in 3 s",
+            cost.cpu
+        );
+        assert!((1..=LYING * 3).contains(&pictures), "{pictures} in 3 s");
+        assert!(cost.cpu < SECOND * 3 / 20, "{:?} in 3 s", cost.cpu);
+        stage.say(json!({"caret": null}));
+        sleep(SECOND / 4);
+        let (cost, messages) = stage.watch(SECOND);
+        assert_eq!((messages, cost.wakes), (0, 0), "nobody to lie beside");
         let (all, own) = stage.memory();
         println!("scale {scale}, at the end: {all} kB, {own} of its own");
         assert!(own < 4 * 1024, "{own} kB of its own");

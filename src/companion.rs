@@ -1,26 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The conversation with niri: hear about the pointer, answer with pictures.
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::chase::{Chase, needle_zoom};
+use crate::chase::Chase;
 use crate::edge::Axis;
-use crate::playback::{Input, Player};
-use crate::theme::{Picture, Pose, Theme};
+use crate::layers::{Brush, Card, Layers};
+use crate::perch::{Area, Spot};
+use crate::playback::{Input, Player, Sample};
+use crate::theme::Theme;
 use crate::trail::Trail;
-use crate::{Result, settings, thread};
+use crate::writing::Writing;
+use crate::{Result, settings};
 
 /// How often to look for a new size chosen on the command line.
 const CHECK: Duration = Duration::from_secs(1);
-/// niri's limit for the side of a picture, and how much wider than high the kitten gets.
-const SIDE: u32 = 2048;
-const STRETCH: u32 = 4;
-/// Positions are compared and drawn in this fraction of a pixel.
-const FINE: f64 = 8.;
 /// A longer time between two refreshes means that nothing moved.
 const STALL: Duration = Duration::from_millis(60);
 /// Assumed until niri tells the refresh interval.
@@ -61,32 +60,12 @@ pub struct Companion {
     /// The next picture has to wait until then.
     due: Option<Instant>,
     trail: Trail,
-    /// What is on the screen.
-    shown: Shown,
-}
-
-/// Two layers, each described by all that its picture depends on. Yarn and kitten share one, or
-/// a refresh between two pictures would tear them apart.
-#[derive(Default)]
-struct Shown {
-    scene: Option<(Vec<[i64; 2]>, Pose, u32, i32)>,
-    needle: Option<(usize, u32, i32)>,
-}
-
-/// The layers of niri. The needle is on top.
-#[derive(Clone, Copy)]
-enum Layer {
-    /// At a fixed place of the screen.
-    Scene = 0,
-    /// Moved along with the pointer by niri itself.
-    Needle = 1,
-}
-
-/// Store the new value. Returns whether it differs from the old one.
-fn renew<T: PartialEq>(slot: &mut Option<T>, new: T) -> bool {
-    let fresh = slot.as_ref() != Some(&new);
-    *slot = Some(new);
-    fresh
+    writing: Writing,
+    /// Every screen the pointer has been on.
+    screens: HashMap<String, Area>,
+    /// Like `scale`, for the screen with the caret.
+    caret_scale: i32,
+    layers: Layers,
 }
 
 impl Companion {
@@ -107,7 +86,10 @@ impl Companion {
             pace: None,
             due: None,
             trail: Trail::default(),
-            shown: Shown::default(),
+            writing: Writing::default(),
+            screens: HashMap::new(),
+            caret_scale: 1,
+            layers: Layers::default(),
         }
     }
 
@@ -165,8 +147,12 @@ impl Companion {
             }
         }
         if let Some(output) = message.get("output") {
-            let scale = output["scale"].as_f64().unwrap_or(1.);
-            self.scale = (scale.ceil() as i32).clamp(1, 8);
+            self.scale = whole_scale(output);
+            if let (Some(name), Some(screen)) =
+                (output["name"].as_str(), area(output))
+            {
+                self.screens.insert(name.to_owned(), screen);
+            }
             self.refresh = output["refresh_us"]
                 .as_u64()
                 .map_or(REFRESH, Duration::from_micros)
@@ -178,6 +164,14 @@ impl Companion {
             self.pace = took.filter(|took| *took < STALL);
             self.due = None;
         }
+        if let Some(caret) = message.get("caret") {
+            self.caret_scale = whole_scale(caret);
+            self.writing.caret(area(caret), Instant::now());
+        }
+        if let Some(body) = message.get("typing") {
+            let at = self.when(body);
+            self.writing.key(at);
+        }
         let number = |v: &Value| v.as_f64().unwrap_or(0.);
         if let Some(body) = message.get("motion") {
             let at = self.when(body);
@@ -187,12 +181,14 @@ impl Companion {
                 .get_or_insert_with(|| {
                     let player = Player::new(self.theme.graph.clone(), at);
                     let needle = self.theme.needle.clone();
-                    let mut chase = Chase::new(player, needle, unit, to, at);
+                    let mut chase = Chase::new(player, needle, unit, to, at)
+                        .with_outings(self.theme.apart.clone());
                     chase.want(self.axis, at);
                     chase
                 })
                 .point(to, at);
             self.trail.add(at, to);
+            self.writing.pointer(to, at);
             return;
         }
         let (body, input) = if let Some(body) = message.get("scroll") {
@@ -211,6 +207,7 @@ impl Companion {
             return;
         };
         let at = self.when(body);
+        self.writing.mouse();
         if let Some(chase) = &mut self.chase {
             chase.react(input, at);
         }
@@ -221,20 +218,41 @@ impl Companion {
         f64::from(self.size.max(1)) / f64::from(self.theme.size)
     }
 
+    /// The caret if somebody writes there.
+    fn spot(&mut self, now: Instant) -> Option<Spot> {
+        let (caret, rests) = self.writing.now(now)?;
+        let middle = [caret.x + caret.width / 2., caret.y + caret.height / 2.];
+        let screen = self.screens.values().find(|s| s.contains(middle));
+        Some(Spot {
+            caret,
+            rests,
+            screen: screen.copied(),
+        })
+    }
+
     /// Bring the screen up to date. Returns when to look again.
     fn show(&mut self, now: Instant) -> Result<Option<Instant>> {
-        if !self.visible {
-            return Ok(None);
+        let spot = self.spot(now);
+        let due = self.writing.due(now);
+        let unit = self.unit();
+        if let Some(chase) = &mut self.chase {
+            chase.resize(unit);
+            chase.call(spot.as_ref(), now);
+        }
+        let called = self.chase.as_ref().is_some_and(Chase::called);
+        if !self.visible && !called {
+            self.vanish(now)?;
+            return Ok(due);
         }
         if self.checked.is_none_or(|at| now >= at + CHECK) {
             self.size = settings::size()?.unwrap_or(self.theme.size);
             self.checked = Some(now);
         }
         let check = now + CHECK;
+        let check = due.map_or(check, |at| at.min(check));
         if self.size == 0 {
-            if std::mem::take(&mut self.shown).needle.is_some() {
-                self.write(b"{\"clear\": {}}\n")?;
-            }
+            let message = self.layers.sweep();
+            self.write(&message)?;
             return Ok(Some(check));
         }
         if let Some(due) = self.due.filter(|due| now < *due) {
@@ -246,14 +264,13 @@ impl Companion {
         };
         chase.resize(unit);
         let sample = chase.sample(now);
-        if !chase.moves() {
-            let next = sample.deadline.min(check);
-            let next = chase.due().map_or(next, |at| at.min(next));
+        let (moves, edge) = (chase.moves(), chase.due());
+        let next = self.draw(&sample, now)?;
+        if !moves {
             self.due = None;
-            self.draw(sample.pose, now)?;
-            return Ok(Some(next));
+            let next = next.min(check);
+            return Ok(Some(edge.map_or(next, |at| at.min(next))));
         }
-        self.draw(sample.pose, now)?;
         // In step with the screen if niri can tell, otherwise at the same rate. The timer also
         // covers a refresh that never comes.
         self.write(b"{\"frame\": {}}\n")?;
@@ -263,61 +280,51 @@ impl Companion {
         Ok(self.due)
     }
 
-    fn draw(&mut self, mut pose: Pose, now: Instant) -> Result<()> {
-        let (size, unit) = (self.size, self.unit());
-        let most = SIDE / (size * STRETCH);
-        let scale = self.scale.min(most as i32).max(1);
+    /// Nobody writes and the pointer is hidden: the kitten goes with it.
+    fn vanish(&mut self, now: Instant) -> Result<()> {
+        if let Some(chase) = &mut self.chase {
+            chase.home(now);
+        }
+        let message = self.layers.take_from_caret();
+        self.write(&message)
+    }
+
+    /// Draw what has changed. Returns when the next pose is due.
+    fn draw(&mut self, sample: &Sample, now: Instant) -> Result<Instant> {
         // niri moves the needle at once but shows the yarn a refresh after the kitten drew it.
         let lead = self.trail.ahead(now, self.pace.unwrap_or(self.refresh));
         let Some(chase) = &self.chase else {
-            return Ok(());
+            return Ok(sample.deadline);
         };
-
-        let ball = chase.ball().map(|v| (v * FINE).round() / FINE);
-        let yarn = chase.yarn(lead);
-        let frame = chase.needle();
-        let key = yarn.map(|p| p.map(|v| (v * FINE).round() as i64)).to_vec();
-        pose.shift = ball.map(|v| v - v.floor());
-        if renew(&mut self.shown.scene, (key, pose, size, scale)) {
-            let whole = ball.map(|v| v.floor() as i32);
-            let kitten = self.theme.draw(&pose, unit, scale)?.at(whole);
-            let yarn = thread::draw(&yarn, unit, scale);
-            self.send(Layer::Scene, &yarn.under(&kitten, scale), scale)?;
-        }
-
-        if renew(&mut self.shown.needle, (frame, size, scale)) {
-            let pose = Pose {
-                frame,
-                ..Pose::default()
-            };
-            let needle = self.theme.draw(&pose, needle_zoom(unit), scale)?;
-            self.send(Layer::Needle, &needle, scale)?;
-        }
-        Ok(())
-    }
-
-    fn send(
-        &mut self,
-        layer: Layer,
-        picture: &Picture,
-        scale: i32,
-    ) -> Result<()> {
-        let anchor = match layer {
-            Layer::Scene => "screen",
-            Layer::Needle => "pointer",
+        let (yarn, ball) = (chase.yarn(lead), chase.ball());
+        let needle = Card::Needle {
+            frame: chase.needle(),
         };
-        let header = json!({
-            "bytes": picture.pixels.len(),
-            "image": {
-                "layer": layer as u8, "anchor": anchor, "scale": scale,
-                "width": picture.width, "height": picture.height,
-                "x": picture.x, "y": picture.y,
-            },
-        });
-        let mut message = header.to_string().into_bytes();
-        message.push(b'\n');
-        message.extend(&picture.pixels);
-        self.write(&message)
+        let mut brush = Brush {
+            theme: &mut self.theme,
+            size: self.size,
+            pointer_scale: self.scale,
+            caret_scale: self.caret_scale,
+        };
+        let mut deadline = sample.deadline;
+        let messages = if sample.apart {
+            let (place, rolling) = chase.outing(now);
+            let kitten = Card::kitten(sample.pose, place, chase.called());
+            if self.visible {
+                deadline = deadline.min(rolling.deadline);
+                let scene = Card::scene(&yarn, rolling.pose, ball);
+                self.layers.lay(vec![kitten, scene, needle], &mut brush)
+            } else {
+                self.layers.lay_lowest(kitten, &mut brush)
+            }
+        } else if self.visible {
+            let scene = Card::scene(&yarn, sample.pose, ball);
+            self.layers.lay(vec![scene, needle], &mut brush)
+        } else {
+            return Ok(deadline);
+        }?;
+        self.write(&messages)?;
+        Ok(deadline)
     }
 
     /// A closed connection is no error here: niri's last words may still wait to be read.
@@ -336,9 +343,28 @@ impl Companion {
     }
 }
 
+/// Whole pixels per logical pixel of a screen.
+fn whole_scale(message: &Value) -> i32 {
+    let scale = message["scale"].as_f64().unwrap_or(1.);
+    (scale.ceil() as i32).clamp(1, 8)
+}
+
+/// The area in a message, unless it has none.
+fn area(message: &Value) -> Option<Area> {
+    let number = |name: &str| message[name].as_f64();
+    Some(Area {
+        x: number("x")?,
+        y: number("y")?,
+        width: number("width")?,
+        height: number("height")?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::thread::sleep;
+
+    use serde_json::json;
 
     use super::*;
     use crate::tests::{png, theme};

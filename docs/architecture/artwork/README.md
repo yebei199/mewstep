@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | Joints | [skeleton.ts](../../../art/paper/skeleton.ts) | Names, counts and types shared by the stages below |
 | Poses | [poses.ts](../../../art/paper/poses.ts), [run-keys.ts](../../../art/paper/run-keys.ts) | Joints, thickness, paws and chest for each key pose |
-| Movement | [clips.ts](../../../art/paper/clips.ts) | Numbered frames, bridges between states and the state graph |
+| Movement | [motion.ts](../../../art/paper/motion.ts), [moves.ts](../../../art/paper/moves.ts) | Poses in time, and the bridges between them |
+| States | [clips.ts](../../../art/paper/clips.ts) | Numbered frames and the state graph |
 | Drawing | [draw.ts](../../../art/paper/draw.ts) | One picture per frame |
 | Yarn | [ball.ts](../../../art/paper/ball.ts) | The wound ball and its loose end |
 | Needle | [needle.ts](../../../art/paper/needle.ts) | The last 77 frames: one for each swing of the scarf, then the double-pointed needle in four directions |
@@ -19,6 +20,10 @@ fur and dark outside it.
 A bridge takes the pose and speed at its start and the moving target at its
 end. The difference fades without a jerk, soonest for the head and last for
 the tip of the tail.
+
+A frame shows the kitten with its ball, the kitten alone or the ball alone. The
+fixed point of a picture is the middle of the ball, and for a kitten alone its
+own middle, around which it turns.
 
 The ball is a sphere wound with two bundles of thick strands and turns with
 the frame's `spin`. Its loose end does not turn. One number of the frame,

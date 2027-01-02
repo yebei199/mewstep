@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod caret;
+
 use std::borrow::Cow;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -441,7 +443,8 @@ fn resting() -> (Chase, Instant) {
     let theme = Theme::builtin().unwrap();
     let epoch = Instant::now();
     let player = Player::new(theme.graph, epoch);
-    let mut chase = Chase::new(player, theme.needle, 1., [500., 500.], epoch);
+    let mut chase = Chase::new(player, theme.needle, 1., [500., 500.], epoch)
+        .with_outings(theme.apart);
     chase.sample(epoch + MS * 2000);
     assert!(!chase.moves());
     (chase, epoch + MS * 2000)
@@ -858,6 +861,19 @@ fn next_message(niri: &mut BufReader<UnixStream>) -> (Value, Vec<u8>) {
     }
     (header, payload)
 }
+/// Take over, and let the kitten end.
+fn goodbye(
+    mut niri: BufReader<UnixStream>,
+    kitten: std::thread::JoinHandle<std::result::Result<End, String>>,
+) {
+    writeln!(niri.get_mut(), "{}", json!({"bye": {"reason": "replaced"}}))
+        .unwrap();
+    // Whatever is still on its way.
+    while niri.fill_buf().is_ok_and(|b| !b.is_empty()) {
+        next_header(&mut niri);
+    }
+    assert!(matches!(kitten.join().unwrap(), Ok(End::Replaced)));
+}
 /// The next picture of the needle, whatever comes before it.
 fn next_needle(niri: &mut BufReader<UnixStream>) -> (Value, Vec<u8>) {
     loop {
@@ -893,13 +909,7 @@ fn a_resize_cursor_swaps_the_needle_and_the_ordinary_one_brings_it_back() {
     assert_ne!(pixels, ordinary.1);
     look(&mut niri, "default");
     assert_eq!(next_needle(&mut niri), ordinary);
-    writeln!(niri.get_mut(), "{}", json!({"bye": {"reason": "replaced"}}))
-        .unwrap();
-    // Whatever is still on its way.
-    while niri.fill_buf().is_ok_and(|b| !b.is_empty()) {
-        next_header(&mut niri);
-    }
-    assert!(matches!(kitten.join().unwrap(), Ok(End::Replaced)));
+    goodbye(niri, kitten);
 }
 
 #[test]

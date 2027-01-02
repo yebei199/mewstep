@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::graph::{Graph, Manifest};
 use crate::needle::Needle;
+use crate::perch::Apart;
 use crate::{Result, ensure};
 
 const SIDE: u32 = 1024;
@@ -16,6 +17,7 @@ pub struct Theme {
     /// The nominal height on screen.
     pub size: u32,
     pub needle: Needle,
+    pub apart: Option<Apart>,
     density: f64,
     frames: Vec<Frame>,
     pack: Cow<'static, [u8]>,
@@ -136,6 +138,7 @@ impl Theme {
             graph,
             size: manifest.size.into(),
             needle: manifest.needle,
+            apart: manifest.apart,
             density: manifest.density,
             frames,
             pack,

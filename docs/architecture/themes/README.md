@@ -27,6 +27,7 @@ a second. The hotspot is 12 pixels from the left and top of each image.
 | `density` | Image pixels per logical pixel at that size. Two keeps edges sharp when enlarged |
 | `needle` | The images that mark the exact place of the pointer, one per knot from `first` on. The others follow it, with their hotspot at the ball |
 | `swing`, `knots` | How far the end of the scarf is from the middle in the outer two of these images, and where the thread is tied in each, seen from the hotspot. One image and no swing make a stiff pointer |
+| `apart` | Optional. What a kitten needs to leave its ball, see below |
 | `double` in `needle` | Optional. A double-pointed needle for edges that can be resized, see below |
 | `frames` | For each image, its byte offset and its hotspot in image pixels |
 
@@ -61,6 +62,31 @@ Any other cursor, `custom` included, shows the ordinary needle, and so does a
 theme without `double`. The change to a double needle waits until a resize
 cursor has lasted 60 ms. The way back and a change of direction are immediate.
 
+## A kitten that goes to the caret
+
+States marked `"apart": true` show the kitten without its ball. Their hotspot is
+the middle of the kitten. `apart` holds what the program needs to place both.
+Lengths are in pixels at the size in the manifest, and without the field the
+kitten stays at its ball.
+
+```json
+"apart": {
+  "ball": "yarn", "beside": 32,
+  "lie": {"tail": -35, "ears": -32, "edge": 8, "caret": 34, "cheek": -1, "face": 38}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `ball` | The state that shows the ball alone. It reacts like `start`, to the ball only |
+| `beside` | From the ball to the middle of the kitten behind it, in the states that show both |
+| `tail`, `ears` | The left and upper end of the lying kitten, seen from its middle |
+| `edge` | The upper edge of the line it lies on |
+| `caret` | The right side of the caret |
+| `cheek`, `face` | The left and right end of the head |
+
+The kitten moves from place to place in every state that is no loop or has `lean`.
+
 ## React to the pointer
 
 Each state plays `count` frames from `first`, holding each for `hold` ticks.
@@ -78,6 +104,10 @@ interrupts the state at once.
 | `keen` | Scrolling has continued for about seven notches in quick succession |
 | `calm` with `ms` | No scrolling for that long |
 | `quiet` with `ms` | No input at all for that long, at most 30 s |
+
+| `off` with `goal` and `by` | The kitten wants to be at the `caret` or back at the `ball`, and that is at least `by` pixels away. With `about`, only if it is on the other side |
+| `near` with `goal` and `by` | The same, at most `by` pixels away, and the ball rests. With `about`, only if the kitten has to face the other way there |
+| `caught` with `by` | The kitten runs beside the rolling ball, this close to its place |
 
 A rule names the state to enter in `go`. A loop can be interrupted in any
 pose, so `entries` asks for several copies of the next state, stored one after

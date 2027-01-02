@@ -33,6 +33,9 @@ export interface Sketch extends Outline {
   ball: Point;
   head: { at: Point; size: number; yaw: number; roll: number; pitch: number };
   front?: LegName[];
+  chin?: LegName[];
+  under?: LegName[];
+  wrap?: number;
   shut?: number;
 }
 /** A key pose of the gallop, traced around the head. */
@@ -43,16 +46,33 @@ export interface StrideSketch extends Outline {
 
 /** A pose as plain numbers, grouped by how soon they arrive in a bridge. */
 export type Parts = Record<
-  'head' | 'spine' | 'tail' | 'tailfat' | 'bib' | 'gaps' | 'mood' | LegName,
+  | 'head'
+  | 'spine'
+  | 'tail'
+  | 'tailfat'
+  | 'wrap'
+  | 'bib'
+  | 'gaps'
+  | 'mood'
+  | LegName,
   number[]
 >;
 export interface Pose {
   parts: Parts;
+  /** Paws that lie on the ball. */
   front: LegName[];
+  /** Paws that the head rests on. */
+  chin: LegName[];
+  /** Paws that go behind the body when it lies on them. */
+  under: LegName[];
 }
+/** Who is in the picture. */
+export type Cast = 'both' | 'kitten' | 'ball';
 /** One picture, ready for the painter. */
 export interface Picture extends Pose {
-  state: string;
+  cast: Cast;
+  /** The tail of a kitten without its ball lies on the ground here and does not sink below it. */
+  floor: number;
   /** From 0, facing right, to 1, facing left. */
   turn: number;
   lean: number;

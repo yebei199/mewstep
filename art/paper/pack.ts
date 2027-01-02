@@ -7,7 +7,9 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compile, launch } from '../browser.ts';
 import { FPS, theme } from './clips.ts';
+import { MIDDLE } from './draw.ts';
 import { AXES, knot, STEPS, SWING, winding } from './needle.ts';
+import { LYING } from './poses.ts';
 
 const SIZE = 64; // default on-screen size, the height of the sitting kitten with its border
 const TALL = 330; // the same height in drawing units
@@ -116,6 +118,20 @@ const needle = {
     ]),
   ),
 };
+const short = (v: number) => +((v * SIZE) / TALL).toFixed(1);
+/** What lets the kitten leave its ball: the state of the ball alone, and lengths from the middle of the kitten. */
+const apart = {
+  ball: 'yarn',
+  beside: short(-MIDDLE),
+  lie: {
+    tail: short(LYING.tail - MIDDLE),
+    ears: short(LYING.ears),
+    edge: short(LYING.edge),
+    caret: short(LYING.caret - MIDDLE),
+    cheek: short(LYING.cheek - MIDDLE),
+    face: short(LYING.face - MIDDLE),
+  },
+};
 writeFileSync(
   join(dir, 'kitten.json'),
   `{
@@ -125,6 +141,7 @@ writeFileSync(
   "density": ${DENSITY},
   "start": "sit",
   "needle": ${row(needle)},
+  "apart": ${row(apart)},
   "states": {
 ${Object.entries(states)
   .map(([k, s]) => `    ${row(k)}: ${row(s)}`)

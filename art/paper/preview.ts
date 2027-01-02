@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Film the real program for the release preview by playing niri to it for half a minute.
+// Film the real program for the release preview by playing niri to it for three quarters of a minute.
 // Usage: node art/paper/preview.ts target/release/mewstep. Needs ffmpeg on the PATH.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { LETTER, LINE, write } from './letters.ts';
 import type { Point } from './skeleton.ts';
 
 /** A picture as the program announces it to niri. */
@@ -16,6 +17,13 @@ interface Image {
   y: number;
   width: number;
   height: number;
+}
+
+interface Header {
+  bytes?: number;
+  image?: Image;
+  clear?: { layer: number };
+  frame?: unknown;
 }
 
 const WIDTH = 560,
@@ -43,7 +51,9 @@ const PATH: [seconds: number, at: (k: number) => Point][] = [
   [2.4, (k) => [240 + 50 * Math.sin(TAU * ease(k)), 70]],
   [1.2, () => [240, 70]],
   [2, (k) => [240 + 6 * Math.sin(k * 40), 70 + 4 * Math.cos(k * 31)]],
-  [30, () => [240, 70]],
+  [26.2, () => [240, 70]],
+  [0.6, (k) => [240 + 150 * ease(k), 70 - 10 * ease(k)]],
+  [30, () => [390, 60]],
 ];
 const EVENTS: [at: number, what: string][] = [
   [7.5, 'ew-resize'],
@@ -58,13 +68,25 @@ const EVENTS: [at: number, what: string][] = [
     'scroll',
   ]),
 ];
-const END = 30.9;
+// What somebody writes while the kitten sleeps, and when each letter appears.
+const TEXT = 'oh hello little kitten hello hello',
+  WRITTEN = 9,
+  LEFT = 76,
+  TOP = 232,
+  INK = [70, 64, 60];
+const appears = (letter: number) => 30 + (letter - WRITTEN) * 0.18;
+const typed = (t: number) =>
+  Math.min(
+    TEXT.length,
+    WRITTEN + Math.max(0, Math.ceil((t - appears(WRITTEN)) / 0.18)),
+  );
+const END = 42.5;
 function pointer(t: number): Point {
   for (const [length, at] of PATH) {
     if (t < length) return at(t / length);
     t -= length;
   }
-  return [240, 70];
+  return [390, 60];
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'mewstep-')),
@@ -102,9 +124,17 @@ const film = spawn(
   { stdio: ['pipe', 'inherit', 'inherit'] },
 );
 
-function picture([px, py]: Point) {
+/** The text written so far, and the caret behind it. */
+function line(out: Buffer, letters: number) {
+  const dot = (x: number, y: number) => out.set(INK, (y * WIDTH + x) * 3);
+  write(TEXT.slice(0, letters), LEFT, TOP, dot);
+  for (let y = -6; y < LINE + 3; y++)
+    for (const x of [0, 1]) dot(LEFT + letters * LETTER + x, TOP + y);
+}
+function picture([px, py]: Point, letters: number) {
   const out = Buffer.alloc(WIDTH * HEIGHT * 3);
   for (let i = 0; i < out.length; i++) out[i] = PAPER[i % 3];
+  line(out, letters);
   for (const [, { image, pixels }] of [...layers].sort((a, b) => a[0] - b[0])) {
     const left = Math.round(image.x + (image.anchor === 'pointer' ? px : 0)),
       top = Math.round(image.y + (image.anchor === 'pointer' ? py : 0));
@@ -126,6 +156,11 @@ function picture([px, py]: Point) {
       }
   }
   return out;
+}
+
+function show({ image, clear }: Header, pixels: Buffer) {
+  if (image) layers.set(image.layer, { image, pixels });
+  if (clear) layers.delete(clear.layer);
 }
 
 const micros = () => Math.round(performance.now() * 1000);
@@ -154,6 +189,7 @@ const server = createServer((kitten) => {
     last: Point = [0, 0],
     shot = 0,
     event = 0,
+    letters = 0,
     asked = false;
   kitten.on('error', () => {});
   kitten.on('data', (data) => {
@@ -162,28 +198,30 @@ const server = createServer((kitten) => {
       typeof data === 'string' ? Buffer.from(data) : data,
     ]);
     for (let end = inbox.indexOf(10); end >= 0; end = inbox.indexOf(10)) {
-      const header = JSON.parse(inbox.toString('utf8', 0, end)) as {
-          bytes?: number;
-          image?: Image;
-          frame?: unknown;
-        },
+      const header: Header = JSON.parse(inbox.toString('utf8', 0, end)),
         size = header.bytes ?? 0;
       if (inbox.length < end + 1 + size) break;
-      if (header.image)
-        layers.set(header.image.layer, {
-          image: header.image,
-          pixels: Buffer.from(inbox.subarray(end + 1, end + 1 + size)),
-        });
+      show(header, Buffer.from(inbox.subarray(end + 1, end + 1 + size)));
       if (header.frame) asked = true;
       inbox = inbox.subarray(end + 1 + size);
     }
   });
   say({ hello: { protocol: 1 } });
-  say({ output: { scale: 1, refresh_us: 10000 } });
+  say({
+    output: {
+      name: 'preview',
+      x: 0,
+      y: 0,
+      width: WIDTH,
+      height: 1000,
+      scale: 1,
+      refresh_us: 10000,
+    },
+  });
   say({ look: { visible: true, shape: 'default' } });
   function recordUntil(t: number, at: Point) {
     if (!layers.size) return;
-    for (; shot < t * FPS; shot++) film.stdin.write(picture(at));
+    for (; shot < t * FPS; shot++) film.stdin.write(picture(at, letters));
   }
   const clock = setInterval(() => {
     const t = seconds(),
@@ -203,6 +241,14 @@ const server = createServer((kitten) => {
     }
     for (; event < EVENTS.length && EVENTS[event][0] <= t; event++)
       say(report(EVENTS[event][1]));
+    if (typed(t) !== letters) {
+      if (letters) say({ typing: { t: micros() } });
+      letters = typed(t);
+      const x = LEFT + letters * LETTER;
+      say({
+        caret: { x, y: TOP - 6, width: 2, height: LINE + 9, scale: 1 },
+      });
+    }
     if (asked) {
       asked = false;
       say({ frame: { t: micros(), next: micros() + 10000 } });

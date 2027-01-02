@@ -36,10 +36,19 @@ const TAU = Math.PI * 2,
   rad = (d: number) => (d * Math.PI) / 180;
 export const SPAN = 960; // 画布边长对应多少定稿像素
 /** 毛线球中心在画布上的位置（0 到 1）。猫在球的左边还是右边，画布就往哪边让。 */
-export const pivot = (turn: number): Point => [
+const pivot = (turn: number): Point => [
   0.5 + 0.2 * Math.cos(turn * Math.PI),
   0.5,
 ];
+/** Where the middle of the kitten is, seen from the ball. It turns around the ball at this distance. */
+export const MIDDLE = -165;
+/** The fixed point of a picture, as a share of the canvas: the ball, or the middle of a kitten without one. */
+export function anchor({ cast, turn }: Pick<Picture, 'cast' | 'turn'>): Point {
+  const [x, y] = pivot(turn);
+  return cast === 'kitten'
+    ? [x + (MIDDLE * Math.cos(turn * Math.PI)) / SPAN, y]
+    : [x, y];
+}
 
 function sheet(W: number): Layer {
   const c = document.createElement('canvas'),
@@ -413,12 +422,12 @@ export function render(
   const seams = smoother();
   const k = W / SPAN,
     PIVOT = pivot(frame.turn),
-    p = open(frame.parts),
+    p = open(frame),
     th = frame.turn * Math.PI,
     cs = Math.cos(th),
     lean = frame.lean;
   // 掉头：绕着球转半圈，身体像纸片一样翻过去
-  const mid = -165,
+  const mid = MIDDLE,
     wide = Math.sign(cs || 1) * Math.max(0.3, Math.abs(cs) ** 0.55),
     cat = (g: Ctx) => {
       g.setTransform(k, 0, 0, k, PIVOT[0] * W, PIVOT[1] * W);
@@ -504,10 +513,26 @@ export function render(
       g.fillRect(-2000, -2000, 4000, 4000);
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
+    onFur(o);
+  };
+  const onFur = (line: Layer) => {
     a.save();
     a.globalCompositeOperation = 'source-atop';
-    a.drawImage(tint('gapink', o, CREAM), 0, 0);
+    a.drawImage(tint('gapink', line, CREAM), 0, 0);
     a.restore();
+  };
+  // A sheet that lies wholly on the fur has a line all around.
+  const ring = (src: Layer, wide: number) => {
+    const o = layer('gap', W);
+    for (let i = 0; i < 24; i++)
+      o.g.drawImage(
+        src,
+        Math.cos((i / 24) * TAU) * wide * k,
+        Math.sin((i / 24) * TAU) * wide * k,
+      );
+    o.g.globalCompositeOperation = 'destination-out';
+    o.g.drawImage(src, 0, 0);
+    onFur(o);
   };
   const paw = (name: LegName) => {
     const [x, y, l, w, tilt] = p.legs[name].paw;
@@ -525,91 +550,110 @@ export function render(
     a.drawImage(o, 0, 0);
   };
 
-  // 一整张皮：躯干、尾巴和四条腿先叠在一起，再把接缝抹圆
-  const raw = fill('raw', INK, (g) => {
-    limb(g, p.spine);
-    limb(g, p.tail);
-    for (const n of LEGS) limb(g, bones[n]);
-  });
-  seams.setAttribute('stdDeviation', (3.6 * k).toFixed(2));
-  a.filter = 'url(#paper-smooth)';
-  a.drawImage(raw, 0, 0);
-  a.filter = 'none';
-  const bib = fill('bib', CREAM, (g) => {
-    const s = [0.3, 0.3, 0.7, 0.7, 0.3, 0.7, 0.7, 0.7];
-    curvePath(
-      g,
-      p.bib.map(([x, y], i) => [x, y, s[i]]),
-      true,
-    );
-    g.fill();
-  });
-  a.drawImage(bib, 0, 0);
-
-  const front = frame.front;
-  if (!front.includes('farhind')) paw('farhind');
-  if (!front.includes('farfore')) paw('farfore');
-  const near = (n: 'nearhind' | 'nearfore') => {
-    const o = fill('limb', INK, (g) => limb(g, bones[n]));
-    gap(o, p.gaps[n], [bones[n][0][0], bones[n][0][1]]);
-    a.drawImage(o, 0, 0);
-    if (!front.includes(n)) paw(n);
-  };
-  near('nearhind');
-  if (Math.hypot(...p.gaps.thigh) > 0.4) {
-    const o = fill('limb', INK, (g) => {
-      g.beginPath();
-      g.arc(...bones.nearhind[0], 0, TAU);
+  const { front, chin, under, cast } = frame,
+    elsewhere = [...front, ...chin, ...under];
+  const drawBib = () => {
+    const bib = fill('bib', CREAM, (g) => {
+      const s = [0.3, 0.3, 0.7, 0.7, 0.3, 0.7, 0.7, 0.7];
+      curvePath(
+        g,
+        p.bib.map(([x, y], i) => [x, y, s[i]]),
+        true,
+      );
       g.fill();
     });
-    gap(o, p.gaps.thigh);
-    a.drawImage(o, 0, 0);
-  }
-  if (Math.hypot(...p.gaps.tail) > 0.4) {
-    const o = fill('limb', INK, (g) => limb(g, p.tail));
-    gap(o, p.gaps.tail);
-    a.drawImage(o, 0, 0);
-  }
-  near('nearfore');
+    // On the paws of a loaf it would show beside the fur.
+    if (under.length) a.globalCompositeOperation = 'source-atop';
+    a.drawImage(bib, 0, 0);
+    a.globalCompositeOperation = 'source-over';
+  };
+  const drawBody = () => {
+    for (const n of under) paw(n);
+    // 一整张皮：躯干、尾巴和四条腿先叠在一起，再把接缝抹圆
+    const raw = fill('raw', INK, (g) => {
+      limb(g, p.spine);
+      limb(g, p.tail);
+      for (const n of LEGS) limb(g, bones[n]);
+    });
+    seams.setAttribute('stdDeviation', (3.6 * k).toFixed(2));
+    a.filter = 'url(#paper-smooth)';
+    a.drawImage(raw, 0, 0);
+    a.filter = 'none';
+    drawBib();
 
-  // 球不跟着身体翻
-  const ball = layer('ball', W);
-  plain(ball.g);
-  drawYarn(ball.g, frame, k);
-  shade(ball);
-  a.drawImage(ball, 0, 0);
-  if (frame.state !== 'sleep') for (const n of front) paw(n);
-
-  const face = layer('face', W),
-    top = fill('head', INK, () => {});
-  skull(top.g);
-  skull(face.g);
-  const hairs = drawHead(top.g, face.g, head, frame.ear, frame.blink, [
-    frame.look[0] * face01,
-    frame.look[1],
-  ]);
-  gap(top, p.gaps.head);
-  const light = fill('light', CREAM, (g) => {
-    skull(g);
-    for (const h of hairs) whisker(g, h, CREAM, 1);
-  });
-  light.g.setTransform(1, 0, 0, 1, 0, 0);
-  light.g.globalCompositeOperation = 'destination-in';
-  light.g.drawImage(top, 0, 0);
-  top.g.setTransform(1, 0, 0, 1, 0, 0);
-  top.g.globalCompositeOperation = 'source-atop';
-  top.g.drawImage(face, 0, 0);
-  top.g.drawImage(light, 0, 0);
-  shade(top, 1.2);
-  a.drawImage(top, 0, 0);
-  if (frame.state === 'sleep') for (const n of front) paw(n);
-  const dark = fill('dark', INK, (g) => {
-    skull(g);
-    for (const h of hairs) whisker(g, h, INK, 1.1);
-  });
-  dark.g.setTransform(1, 0, 0, 1, 0, 0);
-  dark.g.globalCompositeOperation = 'destination-out';
-  dark.g.drawImage(art, 0, 0);
+    if (!elsewhere.includes('farhind')) paw('farhind');
+    if (!elsewhere.includes('farfore')) paw('farfore');
+    const near = (n: 'nearhind' | 'nearfore') => {
+      const o = fill('limb', INK, (g) => limb(g, bones[n]));
+      gap(o, p.gaps[n], [bones[n][0][0], bones[n][0][1]]);
+      a.drawImage(o, 0, 0);
+      if (!elsewhere.includes(n)) paw(n);
+    };
+    near('nearhind');
+    if (Math.hypot(...p.gaps.thigh) > 0.4) {
+      const o = fill('limb', INK, (g) => {
+        g.beginPath();
+        g.arc(...bones.nearhind[0], 0, TAU);
+        g.fill();
+      });
+      gap(o, p.gaps.thigh);
+      a.drawImage(o, 0, 0);
+    }
+    if (Math.hypot(...p.gaps.tail) > 0.4 || p.wrap > 0.4) {
+      const o = fill('limb', INK, (g) => limb(g, p.tail));
+      if (p.wrap > 0.4) ring(o, p.wrap);
+      else gap(o, p.gaps.tail);
+      a.drawImage(o, 0, 0);
+    }
+    near('nearfore');
+  };
+  const drawBall = () => {
+    // 球不跟着身体翻
+    const ball = layer('ball', W);
+    plain(ball.g);
+    drawYarn(ball.g, frame, k);
+    shade(ball);
+    a.drawImage(ball, 0, 0);
+  };
+  const dark = layer('dark', W);
+  const drawFace = () => {
+    const face = layer('face', W),
+      top = fill('head', INK, () => {});
+    skull(top.g);
+    skull(face.g);
+    const hairs = drawHead(top.g, face.g, head, frame.ear, frame.blink, [
+      frame.look[0] * face01,
+      frame.look[1],
+    ]);
+    gap(top, p.gaps.head);
+    const light = fill('light', CREAM, (g) => {
+      skull(g);
+      for (const h of hairs) whisker(g, h, CREAM, 1);
+    });
+    light.g.setTransform(1, 0, 0, 1, 0, 0);
+    light.g.globalCompositeOperation = 'destination-in';
+    light.g.drawImage(top, 0, 0);
+    top.g.setTransform(1, 0, 0, 1, 0, 0);
+    top.g.globalCompositeOperation = 'source-atop';
+    top.g.drawImage(face, 0, 0);
+    top.g.drawImage(light, 0, 0);
+    shade(top, 1.2);
+    a.drawImage(top, 0, 0);
+    for (const n of chin) paw(n);
+    fill('dark', INK, (g) => {
+      skull(g);
+      for (const h of hairs) whisker(g, h, INK, 1.1);
+    });
+    dark.g.setTransform(1, 0, 0, 1, 0, 0);
+    dark.g.globalCompositeOperation = 'destination-out';
+    dark.g.drawImage(art, 0, 0);
+  };
+  if (cast !== 'ball') drawBody();
+  if (cast !== 'kitten') drawBall();
+  if (cast !== 'ball') {
+    for (const n of front) paw(n);
+    drawFace();
+  }
 
   // 白边
   const halo = layer('halo', W),

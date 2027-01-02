@@ -5,7 +5,10 @@ mod chase;
 mod companion;
 mod edge;
 mod graph;
+mod layers;
 mod needle;
+mod outing;
+mod perch;
 mod playback;
 mod settings;
 #[cfg(test)]
@@ -13,6 +16,7 @@ mod tests;
 mod theme;
 mod thread;
 mod trail;
+mod writing;
 
 use std::io;
 use std::os::unix::net::UnixStream;

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::graph::{Graph, When};
+use crate::graph::{Goal, Graph, When};
 use crate::theme::Pose;
 
 const SECOND: usize = 1_000_000_000;
@@ -39,6 +39,19 @@ pub enum Input {
     Scroll(f64),
 }
 
+/// Where the kitten wants to be, seen from where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bearing {
+    pub goal: Goal,
+    /// Pixels to go.
+    pub far: f64,
+    /// Which side it faces on the way, and which once it is there.
+    pub way_left: bool,
+    pub end_left: bool,
+    /// The goal itself is on the move.
+    pub rolling: bool,
+}
+
 /// One pointer's animation state. Only input handlers write it.
 #[derive(Clone)]
 pub struct Player {
@@ -65,19 +78,30 @@ pub struct Player {
     tilt: f64,
     /// Frames a runner is ahead of the clock, less than one.
     ahead: f64,
+    bearing: Option<Bearing>,
 }
 
 impl Player {
     pub fn new(graph: Arc<Graph>, now: Instant) -> Self {
+        let start = graph.start;
+        Self::starting(graph, start, true, now)
+    }
+
+    pub fn starting(
+        graph: Arc<Graph>,
+        state: usize,
+        left: bool,
+        now: Instant,
+    ) -> Self {
         Self {
-            state: graph.start,
+            state,
             graph,
             epoch: now,
             tick: 0,
             entry: 0,
             start: 0,
-            left: true,
-            target_left: true,
+            left,
+            target_left: left,
             opposite: 0.,
             velocity: [0.; 2],
             moved_at: None,
@@ -90,6 +114,7 @@ impl Player {
             excitement: 0.,
             tilt: 0.,
             ahead: 0.,
+            bearing: None,
         }
     }
 
@@ -127,6 +152,55 @@ impl Player {
     pub fn faces_left(&mut self, now: Instant) -> bool {
         self.advance(self.at(now));
         self.left
+    }
+
+    /// Somebody else on the same clock, in this state.
+    pub fn other(&self, state: &str, left: bool, now: Instant) -> Self {
+        let state = self.graph.find(state).unwrap_or(self.graph.start);
+        Self::starting(Arc::clone(&self.graph), state, left, now)
+    }
+    /// The same kitten as in the beginning.
+    pub fn anew(&self, left: bool, now: Instant) -> Self {
+        let graph = Arc::clone(&self.graph);
+        Self::starting(graph, self.graph.start, left, now)
+    }
+
+    /// Whether the picture shows the kitten without its ball.
+    pub fn apart(&mut self, now: Instant) -> bool {
+        self.advance(self.at(now));
+        self.graph.states[self.state].apart
+    }
+
+    /// Whether the kitten sits or lies where it is, so that it cannot change its place.
+    pub fn rests(&self) -> bool {
+        let state = &self.graph.states[self.state];
+        state.loops() && !state.lean
+    }
+    /// Whether it rests and has no reason to get up yet.
+    pub fn stays(&self) -> bool {
+        let on = &self.graph.states[self.state].on;
+        self.rests() && !on.iter().any(|rule| self.holds(rule.when))
+    }
+    /// It has come back to a resting ball. How it got there is no reason to run.
+    pub fn arrive(&mut self) {
+        self.moved = None;
+        self.travel = 0.;
+    }
+
+    pub fn tilt(&self) -> f64 {
+        self.tilt
+    }
+
+    /// Tell the kitten where it wants to be.
+    pub fn seek(&mut self, bearing: Option<Bearing>, now: Instant) {
+        self.advance(self.at(now));
+        self.bearing = bearing;
+        if let Some(bearing) = bearing
+            && self.graph.states[self.state].apart
+        {
+            self.target_left = bearing.way_left;
+            self.opposite = 0.;
+        }
     }
 
     pub fn react(&mut self, input: Input, now: Instant) {
@@ -203,6 +277,33 @@ impl Player {
             When::Quiet { ms } => {
                 self.since(Some(self.any)) * 1000. >= f64::from(ms)
             }
+            When::Off { .. } | When::Near { .. } | When::Caught { .. } => {
+                self.bearing.is_some_and(|b| self.leads(b, when))
+            }
+        }
+    }
+
+    /// The conditions about the goal.
+    fn leads(&self, b: Bearing, when: When) -> bool {
+        match when {
+            When::Off { goal, by, about } => {
+                b.goal == goal
+                    && b.far >= by
+                    && (!about || self.left != b.way_left)
+            }
+            When::Near { goal, by, about } => {
+                b.goal == goal
+                    && !b.rolling
+                    && b.far <= by
+                    && (!about || self.left != b.end_left)
+            }
+            When::Caught { by } => {
+                b.goal == Goal::Ball
+                    && b.rolling
+                    && b.far <= by
+                    && self.left == b.end_left
+            }
+            _ => false,
         }
     }
 
@@ -304,6 +405,7 @@ impl Player {
                 tilt: p.tilt,
                 ..Pose::default()
             },
+            apart: state.apart,
             deadline: p.deadline(p.tick + next),
         }
     }
@@ -318,6 +420,8 @@ impl Player {
 
 pub struct Sample {
     pub pose: Pose,
+    /// The pose shows the kitten without its ball.
+    pub apart: bool,
     /// When the next pose is due.
     pub deadline: Instant,
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs in the browser: draws single frames, trims them and hands them to the packer.
 import { finish, theme } from './clips.ts';
-import { pivot, render, SPAN } from './draw.ts';
+import { anchor, render, SPAN } from './draw.ts';
 import { AXES, drawDouble, drawNeedle, REACH } from './needle.ts';
 import type { Point } from './skeleton.ts';
 
@@ -38,7 +38,7 @@ function paint(
   if (i < frames.length) {
     const f = finish(frames[i]);
     render(c, W, f);
-    return pivot(f.turn);
+    return anchor(f);
   }
   if (REACH * density > W / 2) throw new Error('the needle does not fit');
   c.clearRect(0, 0, W, W);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { looseEnd } from './ball.ts';
 import { finish, theme } from './clips.ts';
+import { LYING, open } from './poses.ts';
 import { LEGS } from './skeleton.ts';
 
 const { frames, states } = theme();
@@ -149,4 +150,47 @@ test('the loose end rests curled and trails while the ball rolls', () => {
       of(id).every((v) => v === -1),
       id,
     );
+});
+
+/** The white border around everything. */
+const BORDER = 11.5;
+const clip = (id: string) =>
+  frames.slice(states[id].first, states[id].first + states[id].count);
+test('a state shows either the kitten with its ball, the kitten or the ball', () => {
+  for (const [id, s] of Object.entries(states)) {
+    const ball = /^(yarn|roll)/.test(id),
+      cast = ball ? 'ball' : s.apart ? 'kitten' : 'both';
+    for (let i = 0; i < s.count * variants(id); i++)
+      assert.equal(frames[s.first + i].cast, cast, `${id} ${i}`);
+  }
+  assert.ok(states.lie.apart && !states.sit.apart);
+});
+test('the lying kitten keeps to the outline that the program places', () => {
+  for (const id of ['lie', 'lie-shuffle'])
+    for (const f of clip(id)) {
+      const { head, spine, tail, legs } = open(finish(f));
+      for (const [x, y, r] of [...spine, ...tail]) {
+        // While it shuffles, its back may trail a little.
+        const trail = id === 'lie' ? 0 : 15;
+        assert.ok(x - r - BORDER >= LYING.tail - trail, `${id}: tail ${x}`);
+        assert.ok(y + r + BORDER <= LYING.edge, `${id}: belly ${y + r}`);
+      }
+      // The ears are 87 above the middle of the head.
+      assert.ok(head.y - 87 - BORDER >= LYING.ears, `${id}: ears ${head.y}`);
+      for (const { paw } of Object.values(legs))
+        assert.ok(paw[1] + paw[3] + BORDER <= LYING.edge, `${id}: paw ${paw}`);
+    }
+  for (const f of clip('lie')) {
+    const { head, legs } = open(finish(f)),
+      [x, , long] = legs.farfore.paw;
+    assert.ok(head.x - 82 - BORDER >= LYING.cheek, `cheek ${head.x}`);
+    assert.ok(Math.max(head.x + 82, x + long) + BORDER <= LYING.face, 'face');
+  }
+});
+test('the caret calls a kitten that sits or sleeps, and no other', () => {
+  const goals = (id: string) =>
+    (states[id].on ?? []).map((r) => ('goal' in r ? r.goal : r.if));
+  for (const id of ['sit', 'sleep']) assert.ok(goals(id).includes('caret'));
+  for (const id of ['run', 'hug', 'back', 'pat', 'settle'])
+    assert.ok(!goals(id).includes('caret'), id);
 });

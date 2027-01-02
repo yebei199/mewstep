@@ -15,9 +15,21 @@ runs it at 120 ticks per second.
 | back | Juggle with four feet | sit after 0.9 s without scrolling |
 | sleep | One breath in four seconds at 15 poses/s | run on motion, sit on a click, hug on scrolling |
 
+While somebody writes, the kitten is without its ball in these:
+
+| State | Shows | Leaves for |
+| --- | --- | --- |
+| dash | The run without the ball | lie within 80 px of its place at the caret, sit as far from a resting ball, run once it has caught a rolling one, turn |
+| lie | A loaf with its tail curled along its side. It breathes and blinks, an ear twitches, the tip of the tail opens, all within eight seconds. 15 poses/s | shuffle to a new place up to 96 px away without standing up, dash to one further away or to the ball |
+| yarn, roll | The ball alone, at rest and rolling | each other, with the rules of sit and run |
+
+sit and sleep leave for dash when the caret calls. The others finish first and
+sit down. Two players walk the graph then, one for the kitten and one for the
+ball. They become one again in sit or run.
+
 States named `a-b` in the manifest are bridges from *a* to *b*. A bridge
 finishes before anything else can happen. The longest one on the way to a
-run takes 0.4 s. The ball stays at the hotspot throughout. Motion here is
+run takes 0.4 s. The ball stays at the hotspot while the kitten has it. Motion here is
 that of the ball, [which follows the pointer](../pointer/README.md).
 
 A nudge below 7 px does not start a run. The hug and the juggling need 24 px,
@@ -43,7 +55,9 @@ imitation of a 240 Hz screen and a mouse that never rests. A refresh lasts
 | Processor time for each | 1.0 ms, 1.9 ms at scale 2 | 2.1 ms, 4.2 ms at scale 2 |
 | Pictures per second while it sits | 30 | 33 |
 | Processor while it sits | 1.5 %, 2.6 % at scale 2 | 5 % |
-| Wake-ups while the pointer is hidden | None | None |
+| Pictures per second while it lies at the caret | 15 | 18 |
+| Processor while it lies there | 0.5 %, 0.8 % at scale 2 | 5 % |
+| Wake-ups while the pointer is hidden and nobody writes | None | None |
 | Memory at the start | 4 MB | 6 MB |
 | Memory of its own, at the end | 1.4 MB | 4 MB |
 
@@ -56,11 +70,11 @@ that doubles, not one that grows by a tenth.
 cargo test --release --test speed -- --nocapture
 ```
 
-The frames are 14 MB of the program file, and the system reads each when it is
+The frames are 20 MB of the program file, and the system reads each when it is
 first shown. The process starts with 4 MB and holds 8 MB after a minute of
-running and resting. Once every pose has been shown it holds 17 MB. The system
-can take back all but its own 1.4 MB at any time. The kitten sleeps while the
-pointer is hidden.
+running and resting. Once every pose has been shown it holds all frames. The system
+can take back all but its own 1.4 MB at any time. The program sleeps while the
+pointer is hidden, unless the kitten lies at the caret.
 
 [Player tests](../../../src/tests.rs) ·
 [Seam tests](../../../art/paper/clips.test.ts) ·
