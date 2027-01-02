@@ -38,6 +38,7 @@ The kitten runs after a goal: its ball, or a place at the caret.
    second, and less than two from another screen.
 4. The kitten gets a picture of its own below the yarn. At the caret it is
    marked `"shown": "caret"`, and niri shows it even if the pointer is hidden.
+   niri also offers `always`, for a kitten on its own. Nothing uses it yet.
 
 | Where the caret is | How the kitten lies |
 | --- | --- |

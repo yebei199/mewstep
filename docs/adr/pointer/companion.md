@@ -32,7 +32,22 @@ about 6 MB per second during a run at scale 1 and four times that at scale 2. Th
 position cannot. The socket has the access rights of niri's own, whose users
 can already watch and control the session. The fork is smaller than before.
 
-An upgrade of niri itself still needs a login.
+## When an idea needs a new niri
+
+Accepted 2027-01-02, after [lying on the line](lie-on-the-line.md) needed the
+caret, which niri did not report. That cost a login this decision had meant to
+be the last.
+
+- The kitten never asks for a login of its own. An idea that needs a change in
+  niri waits for the next upgrade of niri and ships with it. Say so when the idea
+  comes up, before anything is drawn or built.
+- A change in niri serves any companion and says nothing about the kitten. The
+  question is what else the socket withholds, not what this idea needs. For this
+  reason a picture can also be shown `always`: when it is visible is then up to
+  the companion, without another change in niri.
+
+Windows and outputs are not reported here, because niri's own socket tells
+where they are.
 
 [Runtime](../../architecture/pointer/README.md) ·
 [Protocol](https://github.com/yebei199/niri/blob/mewstep/POINTER-COMPANION.md)
